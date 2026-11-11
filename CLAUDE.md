@@ -1,4 +1,4 @@
-# Hisaab — CLAUDE.md
+# Dimedog — CLAUDE.md
 
 A private, offline income and expense tracker for Android (iOS later).
 No login, no server, no network. Open the app and start logging.
