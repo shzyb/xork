@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FadeScrollView } from '../../../src/components/FadeScrollView';
 import { Pause, Play, SkipForward, Trash2, Pencil } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { PressableScale } from '../../../src/components/PressableScale';
 import { Button } from '../../../src/components/Button';
@@ -23,10 +23,14 @@ import { Text } from '../../../src/components/Text';
 export default function RecurringDetail() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const data = useData(async () => {
+  const loaded = useData(async () => {
     const item = (await getRecurring()).find((r) => r.id === Number(id));
     return item ? { item, activity: await getRecurringActivity(item.id) } : null;
   }, [id]);
+  // After a delete the item is gone: keep the last one so the sheet stays up until it has closed.
+  const lastShown = useRef(loaded);
+  if (loaded) lastShown.current = loaded;
+  const data = loaded ?? lastShown.current;
   const [error, setError] = useState('');
   const trayColor = useTrayColor();
 

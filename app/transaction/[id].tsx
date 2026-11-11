@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FadeScrollView } from '../../src/components/FadeScrollView';
 import { ArrowLeftRight, Trash2 } from 'lucide-react-native';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { PressableScale } from '../../src/components/PressableScale';
 import { Button } from '../../src/components/Button';
@@ -18,7 +18,12 @@ import { Text } from '../../src/components/Text';
 export default function TransactionDetail() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const t = useData(() => getTransaction(Number(id)), [id]);
+  const loaded = useData(() => getTransaction(Number(id)), [id]);
+  // After a delete the row is gone, so keep showing the last one until the sheet has closed.
+  // Without this the sheet unmounts with nothing to tap and the screen stays blank.
+  const lastShown = useRef(loaded);
+  if (loaded) lastShown.current = loaded;
+  const t = lastShown.current;
   const [error, setError] = useState('');
 
   if (!t) return null;

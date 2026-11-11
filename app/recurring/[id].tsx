@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FadeScrollView } from '../../src/components/FadeScrollView';
 import { StatusBar } from 'expo-status-bar';
 import { ChevronDown, Trash2 } from 'lucide-react-native';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import { PressableScale } from '../../src/components/PressableScale';
 import { Toggle } from '../../src/components/Toggle';
@@ -28,7 +28,11 @@ import { Text } from '../../src/components/Text';
 export default function RecurringScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const isNew = id === 'new';
-  const editing = useData(() => (isNew ? Promise.resolve(null) : getRecurringItem(Number(id))), [id]);
+  const loaded = useData(() => (isNew ? Promise.resolve(null) : getRecurringItem(Number(id))), [id]);
+  // After a delete the row is gone: keep the last one so the sheet doesn't go blank while it closes.
+  const lastShown = useRef(loaded);
+  if (loaded) lastShown.current = loaded;
+  const editing = isNew ? loaded : (loaded ?? lastShown.current);
   const accounts = useData(getAccountsWithBalance);
   const categories = useData(getCategories);
 

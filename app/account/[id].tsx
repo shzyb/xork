@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FadeScrollView } from '../../src/components/FadeScrollView';
 import { StatusBar } from 'expo-status-bar';
 import { Trash2 } from 'lucide-react-native';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { PressableScale } from '../../src/components/PressableScale';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -23,7 +23,11 @@ import { Text } from '../../src/components/Text';
 export default function AccountScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const isNew = id === 'new';
-  const editing = useData(() => (isNew ? Promise.resolve(null) : getAccount(Number(id))), [id]);
+  const loaded = useData(() => (isNew ? Promise.resolve(null) : getAccount(Number(id))), [id]);
+  // After a delete the row is gone: keep the last one so the screen doesn't go blank while it closes.
+  const lastShown = useRef(loaded);
+  if (loaded) lastShown.current = loaded;
+  const editing = isNew ? loaded : (loaded ?? lastShown.current);
   const accounts = useData(getAccountsWithBalance);
 
   if (editing === undefined || !accounts) return null;
