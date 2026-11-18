@@ -18,9 +18,16 @@ Write the least code that works. When in doubt, choose the boring option and ask
 5. **Recurring items** — weekly, monthly or yearly. Logged automatically when the app opens and they're due.
 6. **Insights** — for a chosen month: total in, total out, spending by category, last 6 months in vs out.
 7. **Export / import** — save all data to a JSON file and restore it (this is the only backup).
+8. **Notifications** — local only, scheduled on the phone (no push server, no network). Built from behaviour and
+   fixed times; the user turns each kind on or off under Appearance → Notifications and cannot set times.
+   Kinds: weekly summary (on by default), tracking-gap notice after 3 days without an entry (on by default),
+   morning / evening / night reminders (off; only sent once the user logs on at least 5 of the 7 days before),
+   budget alerts at 50 / 80 / 100% (off), unusual-spending alerts (off).
+   Notifications are scheduled from the app's data on open and after every write, so their text is as current as the last write.
+   Approved package: `expo-notifications`.
 
 ### Not in v1 (do not build, do not scaffold, do not "prepare for")
-Login, cloud sync, backend, analytics, crash reporting, ads, notifications, passcode/encryption,
+Login, cloud sync, backend, analytics, crash reporting, ads, passcode/encryption,
 multiple currencies, per-account currencies, exchange rates or conversion of any kind, receipts/attachments, split transactions, savings goals, widgets, web version,
 i18n, onboarding carousels (the single currency-picker screen is the only first-launch screen), feature flags, theming systems beyond light/dark.
 
