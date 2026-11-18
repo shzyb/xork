@@ -1,6 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import { getNotifyFacts, getNotifyFlags, saveNotifyState } from './db';
-import { daysInMonth, shiftDays } from './dates';
+import { daysInMonth, monthLabel, shiftDays } from './dates';
 import { formatMoney } from './money';
 import type { NotifyFacts, NotifyKind } from './types';
 
@@ -138,6 +138,20 @@ export function planNotifications(facts: NotifyFacts, on: Record<NotifyKind, boo
       body: `${formatMoney(e.amount_minor)} on ${e.name} is well above your usual ${formatMoney(e.average_minor)}.`,
       at: null,
     });
+  }
+
+  // Milestones, each announced once. They are marked done even when the switch is off, so switching it on later
+  // does not announce old milestones.
+  const milestone = (name: string, reached: boolean, body: string) => {
+    const key = `milestone-${name}`;
+    if (!reached || sent[key]) return;
+    sent[key] = '1';
+    if (on.milestones) items.push({ id: key, title: 'Milestone', body, at: null });
+  };
+  milestone('first-month', facts.firstEntryMonth !== null && facts.firstEntryMonth < month, 'Your first month is complete. Open Insights to see how it went.');
+  milestone('100', facts.transactionCount >= 100, "You've recorded 100 transactions. Your history is getting useful.");
+  if (facts.firstBelowIncomeMonth) {
+    milestone('below-income', true, `In ${monthLabel(facts.firstBelowIncomeMonth)} you spent less than you earned. First time!`);
   }
 
   return { items, sent, unusualSeen };

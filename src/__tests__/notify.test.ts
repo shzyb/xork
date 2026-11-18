@@ -25,6 +25,9 @@ function facts(over: Partial<NotifyFacts> = {}): NotifyFacts {
     sent: {},
     unusualSeen: 0,
     newExpenses: [],
+    firstEntryMonth: null,
+    transactionCount: 0,
+    firstBelowIncomeMonth: null,
     ...over,
   };
 }
@@ -184,5 +187,41 @@ describe('unusual spending', () => {
     const plan = planNotifications(expense(300000, 5), only(), NOW);
     expect(plan.items).toEqual([]);
     expect(plan.unusualSeen).toBe(42);
+  });
+});
+
+describe('milestones', () => {
+  it('the first month completes once the month after the first entry has started', () => {
+    const plan = planNotifications(facts({ firstEntryMonth: '2026-10' }), only('milestones'), NOW);
+    expect(find(plan.items, 'milestone-first-month')).toMatchObject({ at: null, title: 'Milestone' });
+    expect(plan.sent['milestone-first-month']).toBe('1');
+  });
+
+  it('the first month does not complete while its own month is still running', () => {
+    const plan = planNotifications(facts({ firstEntryMonth: '2026-11' }), only('milestones'), NOW);
+    expect(find(plan.items, 'milestone-first-month')).toBeUndefined();
+  });
+
+  it('announces 100 transactions once, and not before', () => {
+    const under = planNotifications(facts({ transactionCount: 99 }), only('milestones'), NOW);
+    expect(find(under.items, 'milestone-100')).toBeUndefined();
+
+    const reached = planNotifications(facts({ transactionCount: 100 }), only('milestones'), NOW);
+    expect(find(reached.items, 'milestone-100')).toBeDefined();
+
+    const again = planNotifications(facts({ transactionCount: 120, sent: reached.sent }), only('milestones'), NOW);
+    expect(find(again.items, 'milestone-100')).toBeUndefined();
+  });
+
+  it('names the first month that ended with income above spending', () => {
+    const plan = planNotifications(facts({ firstBelowIncomeMonth: '2026-09' }), only('milestones'), NOW);
+    expect(find(plan.items, 'milestone-below-income')?.body).toBe('In September 2026 you spent less than you earned. First time!');
+  });
+
+  it('is marked as done but not sent when the milestones switch is off', () => {
+    const plan = planNotifications(facts({ transactionCount: 150, firstEntryMonth: '2026-10' }), only(), NOW);
+    expect(plan.items).toEqual([]);
+    expect(plan.sent['milestone-100']).toBe('1');
+    expect(plan.sent['milestone-first-month']).toBe('1');
   });
 });

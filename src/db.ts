@@ -959,9 +959,11 @@ export async function getNotifyFacts(): Promise<NotifyFacts> {
   const day = today();
   const { start, end } = monthRange(day.slice(0, 7));
   const state = await db!.getAllAsync<{ key: string; value: string }>(
-    "SELECT key, value FROM settings WHERE key LIKE 'notify_budget-%' OR key = 'notify_unusual_seen'",
+    "SELECT key, value FROM settings WHERE key LIKE 'notify_budget-%' OR key LIKE 'notify_milestone-%' OR key = 'notify_unusual_seen'",
   );
-  const sent = Object.fromEntries(state.filter((r) => r.key.startsWith('notify_budget-')).map((r) => [r.key.slice('notify_'.length), r.value]));
+  const sent = Object.fromEntries(
+    state.filter((r) => r.key.startsWith('notify_budget-') || r.key.startsWith('notify_milestone-')).map((r) => [r.key.slice('notify_'.length), r.value]),
+  );
   const unusualSeen = Number(state.find((r) => r.key === 'notify_unusual_seen')?.value ?? 0);
 
   const last = await db!.getFirstAsync<{ date: string | null }>('SELECT MAX(date) AS date FROM transactions WHERE date <= ?', day);
@@ -986,10 +988,22 @@ export async function getNotifyFacts(): Promise<NotifyFacts> {
      WHERE t.type = 'expense' AND t.date = ? AND t.id > ?`,
     shiftDays(day, -90), day, shiftDays(day, -90), day, day, unusualSeen,
   );
+  // Milestones. Income and spending per completed month, from the SQL sums; only the first month that qualifies is used.
+  const oldest = await db!.getFirstAsync<{ date: string | null; n: number }>('SELECT MIN(date) AS date, COUNT(*) AS n FROM transactions');
+  const months = await db!.getAllAsync<{ month: string; in_minor: number; out_minor: number }>(
+    `SELECT substr(date, 1, 7) AS month,
+       COALESCE(SUM(CASE WHEN type = 'income' THEN amount_minor END), 0) AS in_minor,
+       COALESCE(SUM(CASE WHEN type = 'expense' THEN amount_minor END), 0) AS out_minor
+     FROM transactions WHERE type IN ('income', 'expense') AND date < ? GROUP BY month ORDER BY month`,
+    start,
+  );
 
   return {
     today: day,
     lastEntry: last?.date ?? null,
+    firstEntryMonth: oldest?.date ? oldest.date.slice(0, 7) : null,
+    transactionCount: oldest?.n ?? 0,
+    firstBelowIncomeMonth: months.find((m) => m.in_minor > 0 && m.out_minor < m.in_minor)?.month ?? null,
     loggedDays: logged.map((r) => r.date),
     dailyExpense: Object.fromEntries(daily.map((r) => [r.date, r.total])),
     budgets,
