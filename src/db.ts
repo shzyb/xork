@@ -1,12 +1,13 @@
 import { openDatabaseAsync } from 'expo-sqlite';
-import { dayOfPeriod, firstOnOrAfter, keyRanges, nextOccurrence, periodBounds, periodDayCount, periodOf, shiftDays, today } from './dates';
+import { dayOfPeriod, firstOnOrAfter, keyRanges, monthRange, nextOccurrence, periodBounds, periodDayCount, periodOf, shiftDays, today } from './dates';
 import type { DayRange, PayCalendar } from './dates';
 import { formatMoney, setAppCurrency } from './money';
 import { ICON_NAMES, toEmoji } from './emoji';
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, SCHEMA } from './seed';
 import { BACKUP_VERSION } from './backup';
 import type { Backup } from './backup';
-import type { Account, Category, CategorySpend, DaySpend, InsightsData, MonthTotals, NetWorthTrend, Payday, Recurring, RecurringRow, Transaction, ThemeSetting, TransactionFilter, TransactionRow, YearInsights } from './types';
+import type { Account, Category, CategorySpend, DaySpend, InsightsData, MonthTotals, NetWorthTrend, NotifyFacts, NotifyKind, Payday, Recurring, RecurringRow, Transaction, ThemeSetting, TransactionFilter, TransactionRow, YearInsights } from './types';
+import { NOTIFY_OPTIONS } from './types';
 
 // The small part of expo-sqlite that we use, so tests can pass a fake.
 export type Db = {
@@ -941,4 +942,73 @@ export async function getRecurringActivity(id: number): Promise<{ history: Trans
     id, `${year}-01-01`, `${year}-12-31`,
   );
   return { history, yearCount: sum?.count ?? 0, yearTotal: sum?.total ?? 0 };
+}
+
+// Notifications. The switches are settings `notify_<kind>`. The alert state is `notify_budget-<id>` and `notify_unusual_seen`.
+export async function getNotifyFlags(): Promise<Record<NotifyKind, boolean>> {
+  const values = await Promise.all(NOTIFY_OPTIONS.map((o) => getSetting(`notify_${o.kind}`)));
+  return Object.fromEntries(NOTIFY_OPTIONS.map((o, i) => [o.kind, (values[i] ?? (o.on ? '1' : '0')) === '1'])) as Record<NotifyKind, boolean>;
+}
+
+export async function setNotifyFlag(kind: NotifyKind, on: boolean) {
+  await write((handle) => handle.runAsync(UPSERT_SETTING, `notify_${kind}`, on ? '1' : '0'));
+}
+
+// What the notification rules need, read in a few aggregate queries. Nothing is loaded row by row.
+export async function getNotifyFacts(): Promise<NotifyFacts> {
+  const day = today();
+  const { start, end } = monthRange(day.slice(0, 7));
+  const state = await db!.getAllAsync<{ key: string; value: string }>(
+    "SELECT key, value FROM settings WHERE key LIKE 'notify_budget-%' OR key = 'notify_unusual_seen'",
+  );
+  const sent = Object.fromEntries(state.filter((r) => r.key.startsWith('notify_budget-')).map((r) => [r.key.slice('notify_'.length), r.value]));
+  const unusualSeen = Number(state.find((r) => r.key === 'notify_unusual_seen')?.value ?? 0);
+
+  const last = await db!.getFirstAsync<{ date: string | null }>('SELECT MAX(date) AS date FROM transactions WHERE date <= ?', day);
+  const logged = await db!.getAllAsync<{ date: string }>('SELECT DISTINCT date FROM transactions WHERE date BETWEEN ? AND ?', shiftDays(day, -30), day);
+  const daily = await db!.getAllAsync<{ date: string; total: number }>(
+    "SELECT date, SUM(amount_minor) AS total FROM transactions WHERE type = 'expense' AND date BETWEEN ? AND ? GROUP BY date",
+    shiftDays(day, -27), day,
+  );
+  const budgets = await db!.getAllAsync<NotifyFacts['budgets'][number]>(
+    `SELECT c.id, c.name, c.budget_minor, COALESCE(SUM(t.amount_minor), 0) AS spent_minor
+     FROM categories c LEFT JOIN transactions t ON t.category_id = c.id AND t.type = 'expense' AND t.date BETWEEN ? AND ?
+     WHERE c.kind = 'expense' AND c.budget_minor IS NOT NULL GROUP BY c.id`,
+    start, end,
+  );
+  // Today's expenses not yet checked, each with its category's usual amount over the last 90 days (not counting itself).
+  const usual = `FROM transactions p WHERE p.category_id = t.category_id AND p.type = 'expense' AND p.date BETWEEN ? AND ? AND p.id != t.id`;
+  const newExpenses = await db!.getAllAsync<NotifyFacts['newExpenses'][number]>(
+    `SELECT t.id, c.name, t.amount_minor,
+       (SELECT AVG(p.amount_minor) ${usual}) AS average_minor,
+       (SELECT COUNT(*) ${usual}) AS prior_count
+     FROM transactions t JOIN categories c ON c.id = t.category_id
+     WHERE t.type = 'expense' AND t.date = ? AND t.id > ?`,
+    shiftDays(day, -90), day, shiftDays(day, -90), day, day, unusualSeen,
+  );
+
+  return {
+    today: day,
+    lastEntry: last?.date ?? null,
+    loggedDays: logged.map((r) => r.date),
+    dailyExpense: Object.fromEntries(daily.map((r) => [r.date, r.total])),
+    budgets,
+    sent,
+    unusualSeen,
+    newExpenses,
+  };
+}
+
+// Saves only the alert state that changed, so a sync that changes nothing writes nothing.
+export async function saveNotifyState(before: Pick<NotifyFacts, 'sent' | 'unusualSeen'>, after: Pick<NotifyFacts, 'sent' | 'unusualSeen'>) {
+  const changed: [string, string][] = Object.entries(after.sent)
+    .filter(([key, value]) => before.sent[key] !== value)
+    .map(([key, value]) => [`notify_${key}`, value]);
+  if (after.unusualSeen !== before.unusualSeen) changed.push(['notify_unusual_seen', String(after.unusualSeen)]);
+  if (changed.length === 0) return;
+  await write((handle) =>
+    handle.withTransactionAsync(async () => {
+      for (const [key, value] of changed) await handle.runAsync(UPSERT_SETTING, key, value);
+    }),
+  );
 }

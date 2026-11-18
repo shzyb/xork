@@ -1,3 +1,7 @@
+// The rules are pure; the phone and database parts are mocked out here.
+jest.mock('expo-notifications', () => ({}));
+jest.mock('../db', () => ({ getNotifyFacts: jest.fn(), getNotifyFlags: jest.fn(), saveNotifyState: jest.fn() }));
+
 import { planNotifications } from '../notify';
 import { setAppCurrency, formatMoney } from '../money';
 import { shiftDays } from '../dates';

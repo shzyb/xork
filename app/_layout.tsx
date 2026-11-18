@@ -5,7 +5,8 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { FONT_FILES } from '../src/components/Text';
-import { getSetting, isOnboarded, logDueRecurring, openDb } from '../src/db';
+import { getSetting, isOnboarded, logDueRecurring, openDb, subscribe } from '../src/db';
+import { setupNotifications, syncNotifications } from '../src/notify';
 import { applyTheme, sheet } from '../src/theme';
 import { useData } from '../src/useData';
 
@@ -34,6 +35,21 @@ export default function RootLayout() {
       if (state === 'active' && dbReady) logDueRecurring();
     });
     return () => subscription.remove();
+  }, [dbReady]);
+
+  // Notifications are re-planned after every write (their text and timing depend on the data) and whenever the app comes back.
+  useEffect(() => {
+    if (!dbReady) return;
+    setupNotifications();
+    syncNotifications();
+    const unsubscribe = subscribe(() => syncNotifications());
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') syncNotifications();
+    });
+    return () => {
+      unsubscribe();
+      subscription.remove();
+    };
   }, [dbReady]);
 
   // The splash stays up until the data and the font are ready. If the font fails to load we carry on with the system font.

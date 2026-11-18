@@ -1,3 +1,5 @@
+import * as Notifications from 'expo-notifications';
+import { getNotifyFacts, getNotifyFlags, saveNotifyState } from './db';
 import { daysInMonth, shiftDays } from './dates';
 import { formatMoney } from './money';
 import type { NotifyFacts, NotifyKind } from './types';
@@ -152,4 +154,42 @@ function averageOver(facts: NotifyFacts, weekdays: number[]): number {
     days++;
   }
   return days === 0 ? 0 : total / days;
+}
+
+// Shows alerts while the app is open, and creates the Android channel. Called once on launch.
+export async function setupNotifications() {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
+  });
+  await Notifications.setNotificationChannelAsync('default', { name: 'Reminders', importance: Notifications.AndroidImportance.DEFAULT });
+}
+
+// Asks for permission if it has not been granted. Returns whether notifications are allowed.
+export async function askNotificationPermission(): Promise<boolean> {
+  if ((await Notifications.getPermissionsAsync()).granted) return true;
+  return (await Notifications.requestPermissionsAsync()).granted;
+}
+
+// Brings the scheduled notifications in line with the data. Runs one at a time, and every write and every return to the app calls it.
+let queue: Promise<void> = Promise.resolve();
+
+export function syncNotifications(): Promise<void> {
+  queue = queue.then(runSync).catch(() => undefined);
+  return queue;
+}
+
+async function runSync() {
+  // Without permission nothing is scheduled and the alert state does not move, so alerts are not lost.
+  if (!(await Notifications.getPermissionsAsync()).granted) return;
+  const [flags, facts] = await Promise.all([getNotifyFlags(), getNotifyFacts()]);
+  const plan = planNotifications(facts, flags, new Date());
+  await saveNotifyState(facts, plan);
+  await Notifications.cancelAllScheduledNotificationsAsync();
+  for (const n of plan.items) {
+    await Notifications.scheduleNotificationAsync({
+      identifier: n.id,
+      content: { title: n.title, body: n.body },
+      trigger: n.at ? { type: Notifications.SchedulableTriggerInputTypes.DATE, date: n.at } : null,
+    });
+  }
 }

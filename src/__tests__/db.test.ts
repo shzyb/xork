@@ -1,4 +1,4 @@
-import { getEntryDefaults, getInsights, getYearInsights,getPayday, setPayday, getCategories, getNetWorthTrend, reorderCategories, getRecurringActivity, logRecurringNow, setRecurringActive, skipRecurring, deleteAllData, exportAll, NO_FILTER, replaceAllData, addAccount, addCategory, addRecurring, deleteRecurring, logDueRecurring, updateRecurring, addTransaction, buildFilter, completeWelcome, Db, deleteAccount, deleteCategory, deleteTransaction, getVersion, openDb, setCurrency, subscribe, setHideBalances, setTheme, updateAccount, updateCategory, updateTransaction } from '../db';
+import { getEntryDefaults, saveNotifyState, getInsights, getYearInsights,getPayday, setPayday, getCategories, getNetWorthTrend, reorderCategories, getRecurringActivity, logRecurringNow, setRecurringActive, skipRecurring, deleteAllData, exportAll, NO_FILTER, replaceAllData, addAccount, addCategory, addRecurring, deleteRecurring, logDueRecurring, updateRecurring, addTransaction, buildFilter, completeWelcome, Db, deleteAccount, deleteCategory, deleteTransaction, getVersion, openDb, setCurrency, subscribe, setHideBalances, setTheme, updateAccount, updateCategory, updateTransaction } from '../db';
 import { formatMoney } from '../money';
 
 function fakeDb(overrides: Partial<Db> = {}): Db {
@@ -898,5 +898,25 @@ describe('getEntryDefaults', () => {
   it('falls back to expense with no account and no categories when nothing is logged yet', async () => {
     await openDb(withRows({}));
     expect(await getEntryDefaults()).toEqual({ lastAccountId: null, type: 'expense', categoryCounts: {} });
+  });
+});
+
+describe('saveNotifyState', () => {
+  it('writes only the alert state that changed', async () => {
+    const runAsync = jest.fn().mockResolvedValue({});
+    await openDb(fakeDb({ runAsync }));
+    await saveNotifyState(
+      { sent: { 'budget-7': '2026-11:50' }, unusualSeen: 4 },
+      { sent: { 'budget-7': '2026-11:80' }, unusualSeen: 4 },
+    );
+    expect(runAsync).toHaveBeenCalledTimes(1);
+    expect(runAsync.mock.calls[0]).toEqual(expect.arrayContaining(['notify_budget-7', '2026-11:80']));
+  });
+
+  it('writes nothing when nothing changed', async () => {
+    const runAsync = jest.fn().mockResolvedValue({});
+    await openDb(fakeDb({ runAsync }));
+    await saveNotifyState({ sent: { 'budget-7': '2026-11:80' }, unusualSeen: 4 }, { sent: { 'budget-7': '2026-11:80' }, unusualSeen: 4 });
+    expect(runAsync).not.toHaveBeenCalled();
   });
 });
