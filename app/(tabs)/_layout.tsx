@@ -1,4 +1,4 @@
-import { Tabs, useRouter } from 'expo-router';
+import { Tabs, usePathname, useRouter } from 'expo-router';
 import { ChartPie, Clock, Layers, Plus, Repeat } from 'lucide-react-native';
 import { useRef } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
@@ -136,6 +136,8 @@ export default function TabsLayout() {
   const opening = useRef(false);
   // A red dot on Recurring when an item is due tomorrow, so it can be looked at before it is logged.
   const recurringDue = useData(async () => (await countRecurringDueOn(tomorrow())) > 0) ?? false;
+  // The Recurring tab has its own + at the top, so the add-transaction button is hidden there.
+  const onRecurring = usePathname() === '/recurring';
 
   // A quick double tap would otherwise push the tray twice.
   function openAdd() {
@@ -152,14 +154,16 @@ export default function TabsLayout() {
           <Tabs.Screen key={name} name={name} />
         ))}
       </Tabs>
-      <PressableScale
-        accessibilityRole="button"
-        accessibilityLabel="Add"
-        onPress={openAdd}
-        style={[styles.fab, { backgroundColor: colors.btnBg, bottom: tabBarHeight + insets.bottom + 16 }]}
-      >
-        <Plus color={colors.btnFg} size={28} />
-      </PressableScale>
+      {!onRecurring && (
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="Add"
+          onPress={openAdd}
+          style={[styles.fab, { backgroundColor: colors.btnBg, bottom: tabBarHeight + insets.bottom + 16 }]}
+        >
+          <Plus color={colors.btnFg} size={28} />
+        </PressableScale>
+      )}
     </View>
   );
 }
