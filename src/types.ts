@@ -142,3 +142,28 @@ export type YearInsights = {
   spending: CategorySpend[];
   monthly: MonthTotals[];
 };
+
+// Notifications. Each kind is one toggle under Appearance → Notifications. The times are fixed in src/notify.ts.
+export const NOTIFY_OPTIONS: { kind: NotifyKind; label: string; hint: string; on: boolean }[] = [
+  { kind: 'weekly', label: 'Weekly summary', hint: 'Sunday 6pm: last week, your budget, and a highlight', on: true },
+  { kind: 'gap', label: 'Tracking gap', hint: 'When nothing has been tracked for 3 days', on: true },
+  { kind: 'morning', label: 'Morning reminder', hint: '8:30am: did you forget yesterday?', on: false },
+  { kind: 'evening', label: 'Evening reminder', hint: '8pm: did you forget today?', on: false },
+  { kind: 'night', label: 'Night reminder', hint: '10pm: last chance for today', on: false },
+  { kind: 'budget', label: 'Budget alerts', hint: 'When a category reaches half, 80% or all of its budget', on: false },
+  { kind: 'unusual', label: 'Unusual spending', hint: 'When a purchase is well above your usual for its category', on: false },
+];
+
+export type NotifyKind = 'weekly' | 'morning' | 'evening' | 'night' | 'gap' | 'budget' | 'unusual';
+
+// What the notification engine needs to know, read from the database in a handful of aggregate queries.
+export type NotifyFacts = {
+  today: string; // YYYY-MM-DD
+  lastEntry: string | null; // newest entry dated today or earlier
+  loggedDays: string[]; // days with at least one entry, for the last 31 days
+  dailyExpense: Record<string, number>; // spending per day in minor units, for the last 28 days
+  budgets: { id: number; name: string; budget_minor: number; spent_minor: number }[]; // this month, categories with a budget
+  sent: Record<string, string>; // budget alerts already sent: "budget-<id>" -> "YYYY-MM:level"
+  unusualSeen: number; // the newest expense id already checked for unusual spending
+  newExpenses: { id: number; name: string; amount_minor: number; average_minor: number; prior_count: number }[]; // today's expenses newer than unusualSeen
+};
