@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { ChevronLeft } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -110,6 +110,13 @@ export default function Appearance() {
         </View>
         <Toggle value={hideOnOpen} onValueChange={toggleHide} accessibilityLabel="Keep balances private" />
       </View>
+      <PressableScale accessibilityRole="button" onPress={() => router.push('/notifications')} style={styles.toggleRow}>
+        <View style={styles.main}>
+          <Text style={[styles.toggleTitle, { color: colors.ink }]}>Notifications</Text>
+          <Text style={{ color: colors.ink2, fontSize: 13.5 }}>Choose which alerts you get</Text>
+        </View>
+        <ChevronRight color={colors.ink3} size={20} />
+      </PressableScale>
       {error !== '' && <Text style={[styles.error, { color: colors.neg }]}>{error}</Text>}
     </SafeAreaView>
   );

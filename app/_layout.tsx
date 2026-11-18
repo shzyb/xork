@@ -87,6 +87,7 @@ function Routes() {
         <Stack.Screen name="categories" />
         <Stack.Screen name="category-activity" />
         <Stack.Screen name="appearance" />
+        <Stack.Screen name="notifications" />
         <Stack.Screen name="payday" />
         <Stack.Screen name="settings" />
         {['add', 'account/[id]', 'category/[id]', 'recurring/[id]'].map((name) => (
