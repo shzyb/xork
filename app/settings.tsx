@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { CalendarDays, ChevronLeft, ChevronRight, Download, FlaskConical, Globe, SunMoon, Tag, Trash2, Upload } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
+import Constants from 'expo-constants';
 import { useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -198,6 +199,9 @@ export default function Settings() {
         <Text style={[styles.note, { color: colors.ink2 }]}>
           Your data lives only on this phone. Nothing is sent anywhere. Export a backup to keep it safe.
         </Text>
+        <Text style={[styles.version, { color: colors.ink3 }]}>
+          Version {Constants.expoConfig?.version} ({Constants.expoConfig?.android?.versionCode})
+        </Text>
       </FadeScrollView>
     </SafeAreaView>
   );
@@ -245,6 +249,7 @@ const styles = StyleSheet.create({
   content: { paddingBottom: spacing.xxl },
   message: { fontSize: 14.5, fontWeight: '600', marginTop: 10 },
   note: { fontSize: 13.5, lineHeight: 20, marginTop: 16 },
+  version: { fontSize: 13, textAlign: 'center', marginTop: spacing.xl },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 68 },
   main: { flex: 1 },
   rowTitle: { fontSize: 16.5, fontWeight: '600' },

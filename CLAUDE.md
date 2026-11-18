@@ -193,6 +193,8 @@ sheet with a huge centred amount and a plain-digit keypad). Match the feel, not 
 
 ## How to work with me
 
+- **Versions:** every APK build bumps `version` (e.g. 1.1.0) and `android.versionCode` (+1) in `app.json`. Settings shows
+  both at the bottom, in development too. Android will not install a build over an older one with the same versionCode.
 - **Before each step:** list the files you'll create or change and any package you'll install, then
   wait for my OK.
 - Build **one step at a time** in this order and **stop after each step** so I can test on my phone:
