@@ -1,4 +1,4 @@
-import { getInsights, getYearInsights, getPayday, setPayday, getCategories, getNetWorthTrend, reorderCategories, getRecurringActivity, logRecurringNow, setRecurringActive, skipRecurring, deleteAllData, exportAll, NO_FILTER, replaceAllData, addAccount, addCategory, addRecurring, deleteRecurring, logDueRecurring, updateRecurring, addTransaction, buildFilter, completeWelcome, Db, deleteAccount, deleteCategory, deleteTransaction, getVersion, openDb, setCurrency, subscribe, setHideBalances, setTheme, updateAccount, updateCategory, updateTransaction } from '../db';
+import { getEntryDefaults, getInsights, getYearInsights,getPayday, setPayday, getCategories, getNetWorthTrend, reorderCategories, getRecurringActivity, logRecurringNow, setRecurringActive, skipRecurring, deleteAllData, exportAll, NO_FILTER, replaceAllData, addAccount, addCategory, addRecurring, deleteRecurring, logDueRecurring, updateRecurring, addTransaction, buildFilter, completeWelcome, Db, deleteAccount, deleteCategory, deleteTransaction, getVersion, openDb, setCurrency, subscribe, setHideBalances, setTheme, updateAccount, updateCategory, updateTransaction } from '../db';
 import { formatMoney } from '../money';
 
 function fakeDb(overrides: Partial<Db> = {}): Db {
@@ -866,5 +866,37 @@ describe('getInsights', () => {
     const data = await getInsights('2026-10');
     expect(data.previous).toMatchObject({ in_minor: 100, out_minor: 40 });
     expect(data.summary).toMatchObject({ in_minor: 100, out_minor: 40 });
+  });
+});
+
+describe('getEntryDefaults', () => {
+  function withRows(rows: { last?: unknown; types?: unknown[]; categories?: unknown[] }) {
+    return fakeDb({
+      getFirstAsync: jest.fn(async (sql: string) => (sql.includes('user_version') ? { user_version: 7 } : rows.last ?? null)) as Db['getFirstAsync'],
+      getAllAsync: jest.fn(async (sql: string) => {
+        if (sql.includes('GROUP BY type')) return rows.types ?? [];
+        if (sql.includes('GROUP BY category_id')) return rows.categories ?? [];
+        return [];
+      }) as Db['getAllAsync'],
+    });
+  }
+
+  it('starts on the newest transaction\'s account, the more used type, and the category counts', async () => {
+    await openDb(withRows({
+      last: { account_id: 3 },
+      types: [{ type: 'expense', n: 5 }, { type: 'income', n: 2 }],
+      categories: [{ category_id: 7, n: 4 }],
+    }));
+    expect(await getEntryDefaults()).toEqual({ lastAccountId: 3, type: 'expense', categoryCounts: { 7: 4 } });
+  });
+
+  it('picks income when it is logged more often than expense', async () => {
+    await openDb(withRows({ types: [{ type: 'expense', n: 2 }, { type: 'income', n: 3 }] }));
+    expect((await getEntryDefaults()).type).toBe('income');
+  });
+
+  it('falls back to expense with no account and no categories when nothing is logged yet', async () => {
+    await openDb(withRows({}));
+    expect(await getEntryDefaults()).toEqual({ lastAccountId: null, type: 'expense', categoryCounts: {} });
   });
 });

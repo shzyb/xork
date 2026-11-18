@@ -138,11 +138,11 @@ export default function TabsLayout() {
   const recurringDue = useData(async () => (await countRecurringDueOn(tomorrow())) > 0) ?? false;
 
   // A quick double tap would otherwise push the tray twice.
-  function openMenu() {
+  function openAdd() {
     if (opening.current) return;
     opening.current = true;
     setTimeout(() => { opening.current = false; }, 700);
-    router.push('/add-menu');
+    router.push('/add');
   }
 
   return (
@@ -155,7 +155,7 @@ export default function TabsLayout() {
       <PressableScale
         accessibilityRole="button"
         accessibilityLabel="Add"
-        onPress={openMenu}
+        onPress={openAdd}
         style={[styles.fab, { backgroundColor: colors.btnBg, bottom: tabBarHeight + insets.bottom + 16 }]}
       >
         <Plus color={colors.btnFg} size={28} />

@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { ChevronLeft, X } from 'lucide-react-native';
+import { X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Keyboard, Pressable, StyleSheet, View } from 'react-native';
 import { isReduceMotion, PressableScale } from '../src/components/PressableScale';
@@ -13,7 +13,8 @@ import { Keypad } from '../src/components/Keypad';
 import { NoteRow } from '../src/components/NoteRow';
 import { SalaryRow } from '../src/components/SalaryRow';
 import { TypeSwitch } from '../src/components/TypeSwitch';
-import { addTransaction, checkCreditLimit, getAccountsWithBalance, getCategories, getTransaction, isOverLimit, updateTransaction } from '../src/db';
+import { addTransaction, checkCreditLimit, getAccountsWithBalance, getCategories, getEntryDefaults, getTransaction, isOverLimit, updateTransaction } from '../src/db';
+import type { EntryDefaults } from '../src/db';
 import { today } from '../src/dates';
 import { creditStatus } from '../src/insights';
 import { currentDecimals, currentSymbol, formatMoney, formatTyped, minorToTyped, parseAmount } from '../src/money';
@@ -26,31 +27,45 @@ const EDIT_TITLES = { expense: 'Edit expense', income: 'Edit income', transfer: 
 const SAVE_LABELS = { expense: 'Add expense', income: 'Add income', transfer: 'Move money' };
 const NOTE_PLACEHOLDERS = { expense: 'Place or note', income: 'From who?' };
 
-// With ?id=5 the form edits that transaction; without it, it adds a new one, starting as ?type= (default expense).
+// With ?id=5 the form edits that transaction; without it, it adds a new one, starting from the usual type, account and category.
 export default function Add() {
-  const { id, type } = useLocalSearchParams<{ id?: string; type?: string }>();
+  const { id } = useLocalSearchParams<{ id?: string }>();
   const accounts = useData(getAccountsWithBalance);
   const categories = useData(getCategories);
+  const defaults = useData(getEntryDefaults);
   const editing = useData(() => (id ? getTransaction(Number(id)) : Promise.resolve(null)), [id]);
 
-  if (!accounts || !categories || editing === undefined) return null;
-  const startType = type === 'income' || type === 'transfer' ? type : 'expense';
-  return <AddForm accounts={accounts} categories={categories} editing={editing} startType={startType} />;
+  if (!accounts || !categories || !defaults || editing === undefined) return null;
+  return <AddForm accounts={accounts} categories={categories} defaults={defaults} editing={editing} />;
 }
 
-function AddForm({ accounts, categories, editing, startType }: {
+function AddForm({ accounts, categories, defaults, editing }: {
   accounts: (Account & { balance_minor: number })[];
   categories: Category[];
+  defaults: EntryDefaults;
   editing: TransactionRow | null;
-  startType: TransactionType;
 }) {
   const router = useRouter();
 
-  const [type, setType] = useState(editing?.type ?? startType);
+  // Most used first, so the usual category is at the start of the row. Ties keep the stored order.
+  function usedFirst(kind: TransactionType) {
+    return categories
+      .filter((c) => c.kind === kind)
+      .sort((a, b) => (defaults.categoryCounts[b.id] ?? 0) - (defaults.categoryCounts[a.id] ?? 0));
+  }
+
+  // The most used category of a kind, or none if it has never been used.
+  function mostUsedCategory(kind: TransactionType): number | null {
+    const top = usedFirst(kind)[0];
+    return top && defaults.categoryCounts[top.id] ? top.id : null;
+  }
+
+  const startType = editing?.type ?? defaults.type;
+  const [type, setType] = useState(startType);
   const [amount, setAmount] = useState(editing ? minorToTyped(editing.amount_minor) : '');
-  const [fromSel, setFromSel] = useState<number | null>(editing?.account_id ?? null);
+  const [fromSel, setFromSel] = useState<number | null>(editing?.account_id ?? defaults.lastAccountId);
   const [toSel, setToSel] = useState<number | null>(editing?.to_account_id ?? null);
-  const [categoryId, setCategoryId] = useState<number | null>(editing?.category_id ?? null);
+  const [categoryId, setCategoryId] = useState<number | null>(editing ? editing.category_id : mostUsedCategory(startType));
   const [note, setNote] = useState(editing?.note ?? '');
   const [date, setDate] = useState(editing?.date ?? today());
   const [error, setError] = useState('');
@@ -76,10 +91,10 @@ function AddForm({ accounts, categories, editing, startType }: {
   const minor = parseAmount(amount);
   const decimals = currentDecimals();
 
-  // The amount, account, note and date carry over. Expense and income have separate categories, so that is cleared.
+  // The amount, account, note and date carry over. Expense and income have separate categories, so the usual one for the new type is picked.
   function switchType(next: TransactionType) {
     setType(next);
-    setCategoryId(null);
+    setCategoryId(mostUsedCategory(next));
     setSalary(false);
     setError('');
   }
@@ -157,20 +172,14 @@ function AddForm({ accounts, categories, editing, startType }: {
     }
   }
 
-  const kindCategories = categories.filter((c) => c.kind === type);
+  const kindCategories = usedFirst(type);
   const fromLabel = type === 'income' ? 'Into' : 'From';
 
   return (
     <SafeAreaView style={styles.screen}>
       <StatusBar style="light" />
       <View style={styles.header}>
-        {editing ? (
-          <RoundButton label="Close" onPress={() => router.back()}><X color={sheet.ink} size={18} /></RoundButton>
-        ) : (
-          <RoundButton label="Back to menu" onPress={() => router.replace('/add-menu')}>
-            <ChevronLeft color={sheet.ink} size={20} />
-          </RoundButton>
-        )}
+        <RoundButton label="Close" onPress={() => router.back()}><X color={sheet.ink} size={18} /></RoundButton>
         {editing ? <Text style={styles.headerTitle}>{EDIT_TITLES[type]}</Text> : <TypeSwitch value={type} onChange={switchType} />}
         <DateButton value={date} onChange={setDate} />
       </View>

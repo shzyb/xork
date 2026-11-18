@@ -335,6 +335,28 @@ export async function getAccountsWithBalance(): Promise<(Account & { balance_min
   return db!.getAllAsync(`SELECT a.*, ${BALANCE} AS balance_minor FROM accounts a ORDER BY a.id`);
 }
 
+// Where the add form starts: the account of the newest transaction, the more used of expense or income
+// (ties go to expense), and how many times each category has been used.
+export type EntryDefaults = { lastAccountId: number | null; type: 'expense' | 'income'; categoryCounts: Record<number, number> };
+
+export async function getEntryDefaults(): Promise<EntryDefaults> {
+  const last = await db!.getFirstAsync<{ account_id: number }>(
+    'SELECT account_id FROM transactions ORDER BY created_at DESC, id DESC LIMIT 1',
+  );
+  const byType = await db!.getAllAsync<{ type: string; n: number }>(
+    "SELECT type, COUNT(*) AS n FROM transactions WHERE type IN ('expense', 'income') GROUP BY type",
+  );
+  const byCategory = await db!.getAllAsync<{ category_id: number; n: number }>(
+    'SELECT category_id, COUNT(*) AS n FROM transactions WHERE category_id IS NOT NULL GROUP BY category_id',
+  );
+  const count = (type: string) => byType.find((r) => r.type === type)?.n ?? 0;
+  return {
+    lastAccountId: last?.account_id ?? null,
+    type: count('income') > count('expense') ? 'income' : 'expense',
+    categoryCounts: Object.fromEntries(byCategory.map((r) => [r.category_id, r.n])),
+  };
+}
+
 // Own order first; the two "Other" categories always come last. Equal orders fall back to id.
 export async function getCategories(): Promise<Category[]> {
   return db!.getAllAsync('SELECT * FROM categories ORDER BY is_default, sort_order, id');
