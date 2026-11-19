@@ -1,25 +1,29 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { ChevronLeft, ChevronRight, Receipt } from 'lucide-react-native';
+import { Receipt } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Modal, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CashFlowChart, DailyCategoryChart, SplitBars } from '../../src/components/Charts';
 import { CategoryIcon } from '../../src/components/CategoryIcon';
+import { Chip } from '../../src/components/Chip';
 import { EmptyState } from '../../src/components/EmptyState';
 import { FadeScrollView } from '../../src/components/FadeScrollView';
 import { ListHeading } from '../../src/components/ListHeading';
-import { PickerSheet } from '../../src/components/PickerSheet';
 import { PressableScale } from '../../src/components/PressableScale';
-import { Segmented } from '../../src/components/Segmented';
+import { Sheet } from '../../src/components/Sheet';
+import { SheetHeader } from '../../src/components/SheetHeader';
 import { Text } from '../../src/components/Text';
-import { currentPeriodKey, getEarliestMonth, getInsights, getYearInsights, periodDates } from '../../src/db';
-import { monthLabel, shiftMonth, shortRange, today } from '../../src/dates';
+import { Button } from '../../src/components/Button';
+import { currentPeriodKey, getEarliestMonth, getInsights, getYearInsights } from '../../src/db';
+import { monthLabel, monthShort, shiftMonth, today } from '../../src/dates';
 import { formatMoney } from '../../src/money';
-import { fabClearance, fontSize, spacing, useColors } from '../../src/theme';
+import { actionColors, fabClearance, fontSize, sheet, spacing, useColors } from '../../src/theme';
 import type { CategorySpend } from '../../src/types';
 import { useData } from '../../src/useData';
 
 const TOP_COUNT = 5;
+
+type Filter = { scope: 'month' | 'year'; month: string; year: string };
 
 function percent(part: number, total: number) {
   const p = (part / total) * 100;
@@ -27,15 +31,17 @@ function percent(part: number, total: number) {
 }
 
 // Month or year. A month is one pay period; a year is its twelve periods named January to December.
+// The filter sheet edits a draft copy, and Apply copies it into the page.
 export default function Insights() {
   const colors = useColors();
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const [scope, setScope] = useState<'month' | 'year'>('month');
-  const [month, setMonth] = useState(currentPeriodKey());
-  const [year, setYear] = useState(currentPeriodKey().slice(0, 4));
+  const current = currentPeriodKey();
+  const [applied, setApplied] = useState<Filter>({ scope: 'month', month: current, year: current.slice(0, 4) });
+  const [draft, setDraft] = useState<Filter>(applied);
+  const [filtering, setFiltering] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [picking, setPicking] = useState(false);
+  const { scope, month, year } = applied;
   const earliest = useData(getEarliestMonth);
   const monthData = useData(() => (scope === 'month' ? getInsights(month) : Promise.resolve(null)), [scope, month]);
   const yearData = useData(() => (scope === 'year' ? getYearInsights(year) : Promise.resolve(null)), [scope, year]);
@@ -44,68 +50,40 @@ export default function Insights() {
   // The group of smaller categories folds back up when you leave the tab or change period.
   useFocusEffect(useCallback(() => () => setExpanded(false), []));
 
-  const current = currentPeriodKey();
-  const earliestYear = earliest ? earliest.slice(0, 4) : null;
-  const canGoBack = scope === 'month' ? !!earliest && month > earliest : !!earliestYear && year > earliestYear;
-  const canGoForward = scope === 'month' ? month < current : year < current.slice(0, 4);
-  // Every month from this one back to the first transaction, newest first.
-  const months = [current];
-  while (earliest && shiftMonth(months[months.length - 1], -1) >= earliest) {
-    months.push(shiftMonth(months[months.length - 1], -1));
+  const isDefault = scope === 'month' && month === current;
+  const earliestYear = Number(earliest ? earliest.slice(0, 4) : current.slice(0, 4));
+  // The last twelve months, oldest first. They are all tappable, even when they have no transactions.
+  const lastTwelve = Array.from({ length: 12 }, (_, i) => shiftMonth(current, i - 11));
+  // Every year from the first transaction to this one, oldest first.
+  const years = Array.from({ length: Number(current.slice(0, 4)) - earliestYear + 1 }, (_, i) => String(earliestYear + i));
+
+  function openFilter() {
+    setDraft(applied);
+    setFiltering(true);
   }
 
-  function step(by: number) {
+  function apply() {
     setExpanded(false);
-    if (scope === 'month') setMonth(shiftMonth(month, by));
-    else setYear(String(Number(year) + by));
-  }
-
-  function switchScope(next: 'month' | 'year') {
-    setExpanded(false);
-    setScope(next);
+    setApplied(draft);
+    setFiltering(false);
   }
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: colors.bg }]} edges={['top']}>
       <View style={[styles.header, { backgroundColor: colors.bg }]}>
-        <Text style={[styles.title, { color: colors.ink }]}>Insights</Text>
-        <Segmented
-          options={[{ value: 'month', label: 'Month' }, { value: 'year', label: 'Year' }]}
-          value={scope}
-          onChange={switchScope}
-        />
-
-        <View style={styles.periodRow}>
+        <View style={styles.titleRow}>
+          <Text style={[styles.title, { color: colors.ink }]}>Insights</Text>
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel={scope === 'month' ? 'Previous month' : 'Previous year'}
-            disabled={!canGoBack}
-            onPress={() => step(-1)}
-            style={styles.arrow}
+            accessibilityLabel={isDefault ? 'Filter insights' : 'Filter insights, filter applied'}
+            onPress={openFilter}
+            style={[styles.filterButton, { backgroundColor: colors.fill }]}
           >
-            <ChevronLeft color={canGoBack ? colors.ink : colors.ink3} size={24} />
-          </PressableScale>
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel={scope === 'month' ? `Month: ${monthLabel(month)}. Choose another` : `Year ${year}`}
-            disabled={scope === 'year'}
-            onPress={() => setPicking(true)}
-            style={styles.periodName}
-          >
-            <Text style={[styles.periodTitle, { color: colors.ink }]}>{scope === 'month' ? monthLabel(month) : year}</Text>
-            <Text style={{ color: colors.ink2, fontSize: 13 }}>{scope === 'month' ? shortRange(periodDates(month)) : 'January to December'}</Text>
-          </PressableScale>
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel={scope === 'month' ? 'Next month' : 'Next year'}
-            disabled={!canGoForward}
-            onPress={() => step(1)}
-            style={styles.arrow}
-          >
-            <ChevronRight color={canGoForward ? colors.ink : colors.ink3} size={24} />
+            <Text style={{ color: colors.ink, fontSize: 14.5, fontWeight: '600' }}>Filter</Text>
+            {!isDefault && <View style={styles.dot} />}
           </PressableScale>
         </View>
-
+        <Text style={[styles.context, { color: colors.ink2 }]}>{scope === 'month' ? monthLabel(month) : year}</Text>
       </View>
       <FadeScrollView contentContainerStyle={styles.content}>
         {scope === 'month' && monthData && (
@@ -163,14 +141,32 @@ export default function Insights() {
         </Text>
       </FadeScrollView>
 
-      {picking && scope === 'month' && (
-        <PickerSheet
-          title="Month"
-          options={months.map((m) => ({ value: m, label: monthLabel(m) }))}
-          current={month}
-          onPick={(m) => { setExpanded(false); setMonth(m); setPicking(false); }}
-          onClose={() => setPicking(false)}
-        />
+      {filtering && (
+        <Modal transparent animationType="fade" statusBarTranslucent onRequestClose={() => setFiltering(false)}>
+          <View style={styles.dim}>
+            <Sheet onClose={() => setFiltering(false)}>
+              <SheetHeader title="Filter" onClose={() => setFiltering(false)} />
+              <Text style={styles.sheetLabel}>View by</Text>
+              <View style={styles.chips}>
+                <Chip label="Year" on={draft.scope === 'year'} onPress={() => setDraft({ ...draft, scope: 'year' })} />
+                <Chip label="Month" on={draft.scope === 'month'} onPress={() => setDraft({ ...draft, scope: 'month' })} />
+              </View>
+              <Text style={styles.sheetLabel}>{draft.scope === 'month' ? 'Month' : 'Year'}</Text>
+              <View style={styles.chips}>
+                {draft.scope === 'month'
+                  ? lastTwelve.map((m) => (
+                    <Chip key={m} label={`${monthShort(m)} ${m.slice(0, 4)}`} on={m === draft.month} onPress={() => setDraft({ ...draft, month: m })} />
+                  ))
+                  : years.map((y) => (
+                    <Chip key={y} label={y} on={y === draft.year} onPress={() => setDraft({ ...draft, year: y })} />
+                  ))}
+              </View>
+              <View style={styles.apply}>
+                <Button title="Apply" onPress={apply} background={sheet.btnBg} color={sheet.btnFg} />
+              </View>
+            </Sheet>
+          </View>
+        </Modal>
       )}
     </SafeAreaView>
   );
@@ -233,11 +229,15 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   header: { paddingHorizontal: spacing.xl },
   content: { paddingHorizontal: spacing.xl, paddingBottom: fabClearance },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title: { fontSize: fontSize.screen, fontWeight: '800', marginTop: spacing.md },
-  periodRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.md, marginBottom: spacing.sm },
-  arrow: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  periodName: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  periodTitle: { fontSize: 17, fontWeight: '600' },
+  context: { fontSize: 15, fontWeight: '500', marginTop: 2, marginBottom: spacing.sm },
+  filterButton: { height: 44, paddingHorizontal: 18, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  dot: { position: 'absolute', top: 7, right: 7, width: 9, height: 9, borderRadius: 5, backgroundColor: actionColors.expense },
+  dim: { flex: 1 },
+  sheetLabel: { color: sheet.ink2, fontSize: 14, fontWeight: '600', marginTop: spacing.lg, marginBottom: spacing.sm },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  apply: { marginTop: spacing.xl, marginBottom: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60 },
   main: { flex: 1 },
   end: { alignItems: 'flex-end', maxWidth: '45%' },
