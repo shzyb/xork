@@ -1,9 +1,8 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Receipt } from 'lucide-react-native';
+import { ChevronDown, Receipt } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
-import { Modal, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Modal, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { CashFlowChart, DailyCategoryChart, SplitBars } from '../../src/components/Charts';
 import { CategoryIcon } from '../../src/components/CategoryIcon';
 import { Chip } from '../../src/components/Chip';
 import { EmptyState } from '../../src/components/EmptyState';
@@ -14,11 +13,11 @@ import { Sheet } from '../../src/components/Sheet';
 import { SheetHeader } from '../../src/components/SheetHeader';
 import { Text } from '../../src/components/Text';
 import { Button } from '../../src/components/Button';
-import { currentPeriodKey, getEarliestMonth, getInsights, getYearInsights } from '../../src/db';
-import { monthLabel, monthShort, shiftMonth, today } from '../../src/dates';
+import { currentPeriodKey, getEarliestMonth, getInsights, getYearInsights, periodDates } from '../../src/db';
+import { monthLabel, monthShort, shiftMonth, shortRange } from '../../src/dates';
 import { formatMoney } from '../../src/money';
 import { actionColors, fabClearance, fontSize, sheet, spacing, useColors } from '../../src/theme';
-import type { CategorySpend } from '../../src/types';
+import type { CategorySpend, InsightsData, MonthTotals } from '../../src/types';
 import { useData } from '../../src/useData';
 
 const TOP_COUNT = 5;
@@ -30,12 +29,28 @@ function percent(part: number, total: number) {
   return p > 0 && p < 1 ? '<1%' : `${Math.round(p)}%`;
 }
 
+// The day in the period with the most expenses, across all categories.
+function peakDay(byDay: InsightsData['byDay']): { day: number; total: number } | null {
+  const totals = new Map<number, number>();
+  for (const d of byDay) totals.set(d.day, (totals.get(d.day) ?? 0) + d.total_minor);
+  let best: { day: number; total: number } | null = null;
+  for (const [day, total] of totals) {
+    if (!best || total > best.total) best = { day, total };
+  }
+  return best;
+}
+
+// The one of the twelve months with the most spending, if any month had spending.
+function peakMonth(monthly: MonthTotals[]): MonthTotals | null {
+  const spent = monthly.filter((m) => m.out_minor > 0);
+  return spent.length === 0 ? null : spent.reduce((a, b) => (b.out_minor > a.out_minor ? b : a));
+}
+
 // Month or year. A month is one pay period; a year is its twelve periods named January to December.
 // The filter sheet edits a draft copy, and Apply copies it into the page.
 export default function Insights() {
   const colors = useColors();
   const router = useRouter();
-  const { width } = useWindowDimensions();
   const current = currentPeriodKey();
   const [applied, setApplied] = useState<Filter>({ scope: 'month', month: current, year: current.slice(0, 4) });
   const [draft, setDraft] = useState<Filter>(applied);
@@ -45,7 +60,6 @@ export default function Insights() {
   const earliest = useData(getEarliestMonth);
   const monthData = useData(() => (scope === 'month' ? getInsights(month) : Promise.resolve(null)), [scope, month]);
   const yearData = useData(() => (scope === 'year' ? getYearInsights(year) : Promise.resolve(null)), [scope, year]);
-  const contentWidth = width - spacing.xl * 2;
 
   // The group of smaller categories folds back up when you leave the tab or change period.
   useFocusEffect(useCallback(() => () => setExpanded(false), []));
@@ -68,6 +82,9 @@ export default function Insights() {
     setFiltering(false);
   }
 
+  const view = scope === 'month' ? monthData : yearData;
+  const compared = scope === 'month' ? 'last period' : 'last year';
+
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: colors.bg }]} edges={['top']}>
       <View style={[styles.header, { backgroundColor: colors.bg }]}>
@@ -77,61 +94,58 @@ export default function Insights() {
             accessibilityRole="button"
             accessibilityLabel={isDefault ? 'Filter insights' : 'Filter insights, filter applied'}
             onPress={openFilter}
-            style={[styles.filterButton, { backgroundColor: colors.fill }]}
+            style={[styles.monthPill, { backgroundColor: colors.fill }]}
           >
-            <Text style={{ color: colors.ink, fontSize: 14.5, fontWeight: '600' }}>Filter</Text>
+            <Text style={{ color: colors.ink, fontSize: 15, fontWeight: '600' }}>{scope === 'month' ? `${monthShort(month)} ${month.slice(0, 4)}` : year}</Text>
+            <ChevronDown color={colors.ink} size={16} />
             {!isDefault && <View style={styles.dot} />}
           </PressableScale>
         </View>
-        <Text style={[styles.context, { color: colors.ink2 }]}>{scope === 'month' ? monthLabel(month) : year}</Text>
+        <Text style={[styles.context, { color: colors.ink2 }]}>{scope === 'month' ? shortRange(periodDates(month)) : 'January to December'}</Text>
       </View>
       <FadeScrollView contentContainerStyle={styles.content}>
-        {scope === 'month' && monthData && (
+        {view && (
           <>
-            <SplitBars income={monthData.summary.in_minor} expense={monthData.summary.out_minor} previous={monthData.previous} comparedTo="last period" width={contentWidth} />
-            {monthData.spending.length === 0 ? (
-              <EmptyState Icon={Receipt} title="No expenses this month" text="Enter a transaction for this month to see it here." />
-            ) : (
-              <>
-                <ListHeading>Daily expense</ListHeading>
-                <DailyCategoryChart
-                  byDay={monthData.byDay}
-                  categories={monthData.spending}
-                  month={month}
-                  today={month === current ? Number(today().slice(8)) : null}
-                  width={contentWidth}
-                />
-                <ListHeading>Top categories</ListHeading>
-                <CategoryList
-                  rows={monthData.spending}
-                  out={monthData.summary.out_minor}
-                  expanded={expanded}
-                  onToggle={() => setExpanded((e) => !e)}
-                  onOpen={(id) => router.push({ pathname: '/category-activity', params: { id: String(id), month } })}
-                />
-              </>
-            )}
-          </>
-        )}
+            <Text style={[styles.summary, { color: colors.ink2 }]}>
+              You earned <Text style={[styles.bold, { color: colors.ink }]}>{formatMoney(view.summary.in_minor)}</Text> and spent{' '}
+              <Text style={[styles.bold, { color: colors.ink }]}>{formatMoney(view.summary.out_minor)}</Text>
+              {view.summary.out_minor > view.summary.in_minor ? (
+                <>, a shortfall of <Text style={[styles.bold, { color: colors.neg }]}>{formatMoney(view.summary.out_minor - view.summary.in_minor)}</Text></>
+              ) : (
+                <>, leaving <Text style={[styles.bold, { color: colors.ink }]}>{formatMoney(view.summary.in_minor - view.summary.out_minor)}</Text></>
+              )}
+              .
+              {view.spending[0] && (
+                <> Biggest expense: <Text style={[styles.bold, { color: colors.ink }]}>{view.spending[0].name}, {formatMoney(view.spending[0].total_minor)}</Text>.</>
+              )}
+            </Text>
 
-        {scope === 'year' && yearData && (
-          <>
-            <SplitBars income={yearData.summary.in_minor} expense={yearData.summary.out_minor} previous={yearData.previous} comparedTo="last year" width={contentWidth} />
-            <ListHeading>Cashflow</ListHeading>
-            <CashFlowChart monthly={yearData.monthly} selected="" width={contentWidth} />
-            {yearData.spending.length === 0 ? (
-              <EmptyState Icon={Receipt} title="No expenses this year" text="Enter a transaction in this year to see it here." />
+            <CardRow view={view} />
+
+            <ListHeading>Key insights</ListHeading>
+            <KeyInsights
+              view={view}
+              compared={compared}
+              peak={scope === 'month' && monthData ? peakDay(monthData.byDay) : null}
+              peakMonth={scope === 'year' && yearData ? peakMonth(yearData.monthly) : null}
+              isYear={scope === 'year'}
+            />
+
+            <ListHeading>Top categories</ListHeading>
+            {view.spending.length === 0 ? (
+              <EmptyState
+                Icon={Receipt}
+                title={scope === 'month' ? 'No expenses this month' : 'No expenses this year'}
+                text={scope === 'month' ? 'Enter a transaction for this month to see it here.' : 'Enter a transaction in this year to see it here.'}
+              />
             ) : (
-              <>
-                <ListHeading>Top categories</ListHeading>
-                <CategoryList
-                  rows={yearData.spending}
-                  out={yearData.summary.out_minor}
-                  expanded={expanded}
-                  onToggle={() => setExpanded((e) => !e)}
-                  onOpen={(id) => router.push({ pathname: '/category-activity', params: { id: String(id), year } })}
-                />
-              </>
+              <CategoryList
+                rows={view.spending}
+                out={view.summary.out_minor}
+                expanded={expanded}
+                onToggle={() => setExpanded((e) => !e)}
+                onOpen={(id) => router.push({ pathname: '/category-activity', params: scope === 'month' ? { id: String(id), month } : { id: String(id), year } })}
+              />
             )}
           </>
         )}
@@ -169,6 +183,76 @@ export default function Insights() {
         </Modal>
       )}
     </SafeAreaView>
+  );
+}
+
+// Two equal cards: how much of the income was spent, and the share of income that was kept.
+function CardRow({ view }: { view: { summary: { in_minor: number; out_minor: number } } }) {
+  const colors = useColors();
+  const { in_minor: income, out_minor: spent } = view.summary;
+  const usedPct = income > 0 ? Math.round((spent / income) * 100) : null;
+  const savedPct = income > 0 ? Math.round(((income - spent) / income) * 100) : null;
+  return (
+    <View style={styles.cards}>
+      <View style={[styles.card, { backgroundColor: colors.fill }]}>
+        <Text style={[styles.cardLabel, { color: colors.ink2 }]}>Income used</Text>
+        <Text style={[styles.cardValue, { color: colors.ink }]}>{usedPct === null ? '—' : `${usedPct}%`}</Text>
+        <Text style={[styles.cardNote, { color: colors.ink2 }]}>
+          {income === 0 ? 'No income in this period' : spent > income ? 'You spent more than you earned' : 'Share of your income you spent'}
+        </Text>
+      </View>
+      <View style={[styles.card, { backgroundColor: colors.fill }]}>
+        <Text style={[styles.cardLabel, { color: colors.ink2 }]}>Savings rate</Text>
+        <Text style={[styles.cardValue, { color: savedPct !== null && savedPct < 0 ? colors.neg : colors.ink }]}>
+          {savedPct === null ? '—' : `${savedPct}%`}
+        </Text>
+        <Text style={[styles.cardNote, { color: colors.ink2 }]}>Share of your income you kept</Text>
+      </View>
+    </View>
+  );
+}
+
+// Three short findings, each a bold headline with a grey line under it, separated by dashed lines.
+function KeyInsights({ view, compared, peak, peakMonth, isYear }: {
+  view: { summary: { out_minor: number }; previous: { out_minor: number }; spending: CategorySpend[] };
+  compared: string;
+  peak: { day: number; total: number } | null;
+  peakMonth: MonthTotals | null;
+  isYear: boolean;
+}) {
+  const colors = useColors();
+  const top = view.spending[0];
+  const spent = view.summary.out_minor;
+  const before = view.previous.out_minor;
+  const change = before > 0 ? Math.round(((spent - before) / before) * 100) : null;
+
+  const items: { headline: string; body: string }[] = [
+    top
+      ? { headline: `${top.name} took ${percent(top.total_minor, spent)} of spending`, body: `${formatMoney(top.total_minor)} across ${top.count} ${top.count === 1 ? 'transaction' : 'transactions'}` }
+      : { headline: 'No spending yet', body: 'Expenses you log will show up here' },
+    change === null
+      ? { headline: 'Nothing to compare yet', body: `Nothing was spent ${compared}` }
+      : change >= 0
+        ? { headline: `Spending up ${change}%`, body: `Compared with ${formatMoney(before)} ${compared}` }
+        : { headline: `Spending down ${-change}%`, body: `Compared with ${formatMoney(before)} ${compared}` },
+    isYear
+      ? peakMonth
+        ? { headline: `${monthLabel(peakMonth.month)} was your biggest month`, body: `${formatMoney(peakMonth.out_minor)} spent` }
+        : { headline: 'No monthly pattern yet', body: 'Spending by month shows up once you log expenses' }
+      : peak
+        ? { headline: `Day ${peak.day} was your biggest day`, body: `${formatMoney(peak.total)} spent that day` }
+        : { headline: 'No daily pattern yet', body: 'Spending by day shows up once you log expenses' },
+  ];
+
+  return (
+    <View style={[styles.insights, { backgroundColor: colors.fill }]}>
+      {items.map((item, i) => (
+        <View key={item.headline} style={[styles.insight, i > 0 && { borderTopWidth: 1, borderTopColor: colors.ink3, borderStyle: 'dashed' }]}>
+          <Text style={[styles.insightHead, { color: colors.ink }]}>{item.headline}</Text>
+          <Text style={[styles.insightBody, { color: colors.ink2 }]}>{item.body}</Text>
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -232,8 +316,19 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title: { fontSize: fontSize.screen, fontWeight: '800', marginTop: spacing.md },
   context: { fontSize: 15, fontWeight: '500', marginTop: 2, marginBottom: spacing.sm },
-  filterButton: { height: 44, paddingHorizontal: 18, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  monthPill: { height: 44, paddingHorizontal: 16, borderRadius: 22, flexDirection: 'row', alignItems: 'center', gap: 6 },
   dot: { position: 'absolute', top: 7, right: 7, width: 9, height: 9, borderRadius: 5, backgroundColor: actionColors.expense },
+  summary: { fontSize: 16, lineHeight: 24, marginTop: spacing.lg },
+  bold: { fontWeight: '700' },
+  cards: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.lg },
+  card: { flex: 1, borderRadius: 22, padding: spacing.lg, minHeight: 150, justifyContent: 'space-between' },
+  cardLabel: { fontSize: 14, fontWeight: '600' },
+  cardValue: { fontSize: 40, fontWeight: '800', letterSpacing: -1 },
+  cardNote: { fontSize: 13, lineHeight: 18 },
+  insights: { borderRadius: 22, paddingHorizontal: spacing.lg, marginTop: spacing.sm },
+  insight: { paddingVertical: 14 },
+  insightHead: { fontSize: 16, fontWeight: '700' },
+  insightBody: { fontSize: 14, lineHeight: 20, marginTop: 2 },
   dim: { flex: 1 },
   sheetLabel: { color: sheet.ink2, fontSize: 14, fontWeight: '600', marginTop: spacing.lg, marginBottom: spacing.sm },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
