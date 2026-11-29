@@ -762,6 +762,32 @@ describe('credit card limit', () => {
     expect(db.runAsync).toHaveBeenCalledWith(expect.stringContaining('UPDATE transactions'), 'expense', 200000, 1, null, 1, '', '2026-10-01', 0, 5);
   });
 
+  it('refuses a payment bigger than what the card owes, and writes nothing', async () => {
+    const bank = { name: 'Bank', type: 'debit', limit_minor: null, balance_minor: 500000 };
+    const db = await open([bank, { ...card, balance_minor: -900000 }]);
+    (db.runAsync as jest.Mock).mockClear();
+
+    await expect(
+      addTransaction({ type: 'transfer', amount_minor: 900001, account_id: 2, to_account_id: 1, category_id: null, note: '', date: '2026-10-01', is_salary: 0 }),
+    ).rejects.toThrow('That is more than the $9,000.00 Visa owes.');
+    expect(db.runAsync).not.toHaveBeenCalled();
+  });
+
+  it('allows a payment of exactly what the card owes', async () => {
+    const bank = { name: 'Bank', type: 'debit', limit_minor: null, balance_minor: 500000 };
+    const db = await open([bank, { ...card, balance_minor: -900000 }]);
+    await addTransaction({ type: 'transfer', amount_minor: 900000, account_id: 2, to_account_id: 1, category_id: null, note: '', date: '2026-10-01', is_salary: 0 });
+    expect(db.runAsync).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO transactions'), 'transfer', 900000, 2, 1, null, '', '2026-10-01', 0, expect.any(String));
+  });
+
+  it('refuses any payment into a card that owes nothing', async () => {
+    const bank = { name: 'Bank', type: 'debit', limit_minor: null, balance_minor: 500000 };
+    await open([bank, { ...card, balance_minor: 0 }]);
+    await expect(
+      addTransaction({ type: 'transfer', amount_minor: 100, account_id: 2, to_account_id: 1, category_id: null, note: '', date: '2026-10-01', is_salary: 0 }),
+    ).rejects.toThrow('Visa doesn\'t owe anything.');
+  });
+
   it('refuses an edit that raises what is owed past the limit', async () => {
     const old = { type: 'expense', amount_minor: 200000, account_id: 1, to_account_id: null };
     await open([old, { ...card, balance_minor: -900000 }]);

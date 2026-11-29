@@ -310,6 +310,16 @@ export async function checkCreditLimit(t: NewTransaction, editingId?: number) {
       error.name = 'OverLimit';
       throw error;
     }
+    // A payment (or refund) can't take a card below zero owed. Same rule as above: only changes that lower what is owed.
+    if (owedAfter < 0 && owedAfter < owedBefore) {
+      const error = new Error(
+        owedBefore <= 0
+          ? `${card.name} doesn't owe anything.`
+          : `That is more than the ${formatMoney(owedBefore)} ${card.name} owes.`,
+      );
+      error.name = 'OverLimit';
+      throw error;
+    }
   }
 }
 
