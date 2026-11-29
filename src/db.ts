@@ -108,6 +108,7 @@ async function migrate(handle: Db) {
   if (version < 5) await migrateToV5(handle);
   if (version < 6) await migrateToV6(handle);
   if (version < 7) await migrateToV7(handle);
+  if (version < 8) await migrateToV8(handle);
 }
 
 // The default categories and the "Cash" account. Used for a new database and after "Delete all data".
@@ -183,6 +184,14 @@ async function migrateToV7(handle: Db) {
     await handle.execAsync('ALTER TABLE transactions ADD COLUMN is_salary INTEGER NOT NULL DEFAULT 0');
     await handle.execAsync('ALTER TABLE recurring ADD COLUMN is_salary INTEGER NOT NULL DEFAULT 0');
     await handle.execAsync('PRAGMA user_version = 7');
+  });
+}
+
+// A credit card no longer has a starting amount: it starts with nothing used. Clears the stored amount on existing cards.
+async function migrateToV8(handle: Db) {
+  await handle.withTransactionAsync(async () => {
+    await handle.execAsync("UPDATE accounts SET opening_minor = 0 WHERE type = 'credit'");
+    await handle.execAsync('PRAGMA user_version = 8');
   });
 }
 
@@ -314,8 +323,8 @@ export async function checkCreditLimit(t: NewTransaction, editingId?: number) {
     if (owedAfter < 0 && owedAfter < owedBefore) {
       const error = new Error(
         owedBefore <= 0
-          ? `${card.name} doesn't owe anything.`
-          : `That is more than the ${formatMoney(owedBefore)} ${card.name} owes.`,
+          ? `${card.name} has nothing used to pay off.`
+          : `That is more than the ${formatMoney(owedBefore)} used on ${card.name}.`,
       );
       error.name = 'OverLimit';
       throw error;

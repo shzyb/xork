@@ -12,23 +12,21 @@ import { Segmented } from '../../src/components/Segmented';
 import { RecurringRow } from '../../src/components/RecurringRow';
 import { Bone, RowBones } from '../../src/components/Skeleton';
 import { Text } from '../../src/components/Text';
-import { currentPeriodKey, getAccountsWithBalance, getMonthRecurringActivity, getRecurring, periodDates } from '../../src/db';
-import {
-  currentMonth, dueDateIn, FREQUENCY_LABEL, monthGrid, monthLabel, occurrencesBetween, prettyDate, shiftMonth, today,
-} from '../../src/dates';
+import { currentPeriodKey, getMonthRecurringActivity, getRecurring, periodDates } from '../../src/db';
+import { FREQUENCY_LABEL, monthGrid, monthLabel, occurrencesBetween, prettyDate, shiftMonth, today } from '../../src/dates';
 import { formatMoney } from '../../src/money';
 import { actionColors, fabClearance, fontSize, spacing, useColors } from '../../src/theme';
 import { useData } from '../../src/useData';
 
-type Kind = 'income' | 'expense' | 'card';
+type Kind = 'income' | 'expense';
 
-// One payment on the calendar: already logged, still to come, or a credit card's due day.
+// One payment on the calendar: already logged or still to come.
 type Entry = {
   key: string; date: string; kind: Kind; title: string; sub: string; amount: number;
   emoji: string | null; color: string; path: string; id: number;
 };
 
-const DOT: Record<Kind, string> = { income: actionColors.income, expense: actionColors.expense, card: actionColors.transfer };
+const DOT: Record<Kind, string> = { income: actionColors.income, expense: actionColors.expense };
 
 export default function Recurring() {
   const colors = useColors();
@@ -37,12 +35,9 @@ export default function Recurring() {
   const [month, setMonth] = useState(currentPeriodKey());
   const [selected, setSelected] = useState<string | null>(null);
   const items = useData(getRecurring);
-  const accounts = useData(getAccountsWithBalance);
   const logged = useData(() => getMonthRecurringActivity(month), [month]);
 
   const openNew = () => router.push({ pathname: '/recurring/[id]', params: { id: 'new' } });
-  const cards = (accounts ?? []).filter((a) => a.type === 'credit' && a.due_day);
-  const owed = (balance: number) => Math.max(0, -balance);
 
   const { start, end } = periodDates(month);
   const entries: Entry[] = [];
@@ -60,25 +55,12 @@ export default function Recurring() {
       emoji: o.item.category_icon, color: o.item.category_color, path: '/recurring/detail/[id]', id: o.item.id,
     });
   }
-  for (const a of cards) {
-    const date = dueDateIn(month, a.due_day!);
-    if (date < a.created_at.slice(0, 10)) continue;
-    entries.push({
-      key: `c${a.id}`, date, kind: 'card', title: a.name, sub: 'Card payment due', amount: owed(a.balance_minor),
-      emoji: '💳', color: a.color, path: '/account/detail/[id]', id: a.id,
-    });
-  }
   entries.sort((a, b) => a.date.localeCompare(b.date));
   const shown = selected ? entries.filter((e) => e.date === selected) : entries;
 
   const sorted = (type: 'income' | 'expense') =>
     (items ?? []).filter((r) => r.type === type).sort((a, b) =>
       a.active !== b.active ? (a.active ? -1 : 1) : a.next_date.localeCompare(b.next_date));
-  const nextDue = (day: number) => {
-    const date = dueDateIn(currentMonth(), day);
-    return date >= today() ? date : dueDateIn(shiftMonth(currentMonth(), 1), day);
-  };
-
   const row = (e: Entry) => (
     <PressableScale
       key={e.key}
@@ -86,7 +68,7 @@ export default function Recurring() {
       onPress={() => router.push({ pathname: e.path as '/transaction/[id]', params: { id: String(e.id) } })}
       style={styles.row}
     >
-      <CategoryIcon name={e.emoji} color={e.color} recurring={e.kind !== 'card'} />
+      <CategoryIcon name={e.emoji} color={e.color} recurring />
       <View style={styles.main}>
         <Text style={[styles.title, { color: colors.ink }]} numberOfLines={1}>{e.title}</Text>
         <Text style={{ color: colors.ink2, fontSize: fontSize.small }} numberOfLines={1}>{e.sub}</Text>
@@ -166,7 +148,7 @@ export default function Recurring() {
           onChange={setTab}
         />
 
-        {(!items || !accounts) && (tab === 'upcoming' ? (
+        {!items && (tab === 'upcoming' ? (
           <>
             <Bone width="100%" height={330} radius={14} style={{ marginTop: spacing.lg }} />
             <RowBones count={3} />
@@ -175,10 +157,10 @@ export default function Recurring() {
           <RowBones count={5} />
         ))}
 
-        {tab === 'upcoming' && items && accounts && (
+        {tab === 'upcoming' && items && (
           <>
             {calendar}
-            {items.length === 0 && cards.length === 0 ? (
+            {items.length === 0 ? (
               <View style={styles.emptyGap}>
                 <EmptyState Icon={Repeat} title="No recurring items yet" text="Start adding your subscriptions, bills or recurring items here." />
               </View>
@@ -199,8 +181,8 @@ export default function Recurring() {
           </>
         )}
 
-        {tab === 'all' && items && accounts && (
-          items.length === 0 && cards.length === 0 ? (
+        {tab === 'all' && items && (
+          items.length === 0 ? (
             <EmptyState
               Icon={Repeat}
               title="Nothing scheduled yet"
@@ -210,11 +192,6 @@ export default function Recurring() {
             <>
               {group('Income', sorted('income').map((item) => <RecurringRow key={item.id} item={item} />))}
               {group('Expenses', sorted('expense').map((item) => <RecurringRow key={item.id} item={item} />))}
-              {group('Credit cards', cards.map((a) => row({
-                key: `c${a.id}`, date: nextDue(a.due_day!), kind: 'card', title: a.name,
-                sub: `Due on day ${a.due_day} each month`, amount: owed(a.balance_minor),
-                emoji: '💳', color: a.color, path: '/account/detail/[id]', id: a.id,
-              })))}
             </>
           )
         )}

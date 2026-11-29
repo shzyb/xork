@@ -61,7 +61,8 @@ export default function AccountDetail() {
   if (data === null) return null;
   const { account, stats, rows, earliest } = data;
   const credit = account.type === 'credit';
-  const status = credit && account.limit_minor ? creditStatus(-account.balance_minor, account.limit_minor) : null;
+  // What a card has used is its logged spending less its payments. Never shown below zero.
+  const status = credit && account.limit_minor ? creditStatus(Math.max(0, -account.balance_minor), account.limit_minor) : null;
   const tint = status?.state === 'warn' ? colors.warn : status && status.state !== 'ok' ? colors.neg : colors.ink2;
   const thisMonth = monthName(currentPeriodKey());
 
@@ -69,7 +70,6 @@ export default function AccountDetail() {
   if (!credit) details.push(['Starting balance', formatMoney(account.opening_minor)]);
   if (credit && account.limit_minor) {
     details.push(['Credit limit', formatMoney(account.limit_minor)]);
-    if (status) details.push(['Available', formatMoney(status.left)]);
   }
   if (credit && account.due_day) {
     const due = dueText(account.due_day, today());
@@ -99,9 +99,9 @@ export default function AccountDetail() {
           <AccountDot account={account} size={64} />
           <Text style={{ color: colors.ink2, fontSize: 15, marginTop: 6, maxWidth: '80%' }} numberOfLines={1}>{account.name}</Text>
           <Text style={[styles.amount, { color: colors.ink }]} numberOfLines={1} adjustsFontSizeToFit>
-            {formatMoney(credit ? -account.balance_minor : account.balance_minor)}
+            {formatMoney(status ? status.left : account.balance_minor)}
           </Text>
-          <Text style={{ color: colors.ink3, fontSize: 13.5 }}>{credit ? 'Owed' : 'Balance'}</Text>
+          <Text style={{ color: colors.ink3, fontSize: 13.5 }}>{credit ? 'Available' : 'Balance'}</Text>
           {status && (
             <View style={[styles.tag, { borderColor: status.state === 'ok' ? colors.line : tint }]}>
               <Text style={{ color: tint, fontSize: 12.5, fontWeight: '600' }}>

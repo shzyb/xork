@@ -3,7 +3,7 @@ import { FadeScrollView } from '../../src/components/FadeScrollView';
 import { StatusBar } from 'expo-status-bar';
 import { Trash2 } from 'lucide-react-native';
 import { useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import { PressableScale } from '../../src/components/PressableScale';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AccountDot } from '../../src/components/AccountButton';
@@ -49,21 +49,19 @@ function AccountForm({ editing, accountCount }: { editing: Account | null; accou
 
   async function save() {
     if (name.trim() === '') return setError('Enter a name.');
-    if (!/^\d*\.?\d*$/.test(opening.trim())) {
-      return setError(isCredit ? 'Enter the amount owed as a number.' : 'Enter the starting balance as a number.');
-    }
-    const openingMinor = parseAmount(opening.trim());
+    // A credit card has no starting amount: it starts with nothing used, so only its limit and due day are kept.
+    if (!isCredit && !/^\d*\.?\d*$/.test(opening.trim())) return setError('Enter the starting balance as a number.');
+    const openingMinor = isCredit ? 0 : parseAmount(opening.trim());
     let limitMinor: number | null = null;
     let due: number | null = null;
     if (isCredit) {
       limitMinor = /^\d*\.?\d*$/.test(limit.trim()) ? parseAmount(limit.trim()) : 0;
       if (limitMinor <= 0) return setError('Enter a credit limit above zero.');
-      if (openingMinor > limitMinor) return setError('The amount owed can’t be more than the limit.');
       due = /^\d{1,2}$/.test(dueDay.trim()) ? Number(dueDay.trim()) : 0;
       if (due < 1 || due > 31) return setError('Enter a due day from 1 to 31.');
     }
     const account = {
-      name: name.trim(), type, opening_minor: isCredit ? -openingMinor : openingMinor, color,
+      name: name.trim(), type, opening_minor: openingMinor, color,
       limit_minor: limitMinor, due_day: due,
     };
     try {
@@ -106,7 +104,7 @@ function AccountForm({ editing, accountCount }: { editing: Account | null; accou
           </View>
           <Field label="Account name" value={name} onChangeText={setName} placeholder="e.g. Bank" maxLength={32} />
           <Text style={styles.label}>Type</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.types}>
+          <View style={styles.types}>
             {ACCOUNT_TYPES.map((t) => (
               <PressableScale
                 key={t.value}
@@ -118,14 +116,10 @@ function AccountForm({ editing, accountCount }: { editing: Account | null; accou
                 <Text style={[styles.typeText, t.value === type && styles.typeTextSelected]}>{t.label}</Text>
               </PressableScale>
             ))}
-          </ScrollView>
-          <Field
-            label={isCredit ? 'Owed now' : 'Starting balance'}
-            value={opening}
-            onChangeText={setOpening}
-            placeholder="0"
-            keyboardType={decimalPad}
-          />
+          </View>
+          {!isCredit && (
+            <Field label="Starting balance" value={opening} onChangeText={setOpening} placeholder="0" keyboardType={decimalPad} />
+          )}
           {isCredit && (
             <>
               <Field label="Credit limit" value={limit} onChangeText={setLimit} placeholder="e.g. 100000" keyboardType={decimalPad} />
@@ -156,7 +150,7 @@ const styles = StyleSheet.create({
   content: { paddingBottom: spacing.lg },
   preview: { alignItems: 'center', paddingVertical: 4 },
   label: { color: sheet.ink2, fontSize: 14, fontWeight: '600', marginTop: 20, marginBottom: 8 },
-  types: { gap: 8 },
+  types: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   type: { minHeight: 44, paddingHorizontal: 18, borderRadius: 22, backgroundColor: sheet.card, alignItems: 'center', justifyContent: 'center' },
   typeSelected: { backgroundColor: sheet.ink },
   typeText: { color: sheet.ink2, fontSize: 15, fontWeight: '600' },

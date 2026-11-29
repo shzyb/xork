@@ -5,7 +5,7 @@ function fakeDb(overrides: Partial<Db> = {}): Db {
   return {
     execAsync: jest.fn().mockResolvedValue(undefined),
     runAsync: jest.fn().mockResolvedValue({}),
-    getFirstAsync: jest.fn().mockResolvedValue({ user_version: 7 }),
+    getFirstAsync: jest.fn().mockResolvedValue({ user_version: 8 }),
     getAllAsync: jest.fn().mockResolvedValue([]),
     withTransactionAsync: jest.fn(async (task: () => Promise<void>) => task()),
     ...overrides,
@@ -265,7 +265,7 @@ describe('deleteCategory', () => {
   it('moves transactions and recurring items to Other, then deletes, in one SQL transaction', async () => {
     const getFirstAsync = jest
       .fn()
-      .mockResolvedValueOnce({ user_version: 7 })
+      .mockResolvedValueOnce({ user_version: 8 })
       .mockResolvedValueOnce(null) // currency setting during openDb
       .mockResolvedValueOnce(null) // payday settings during openDb
       .mockResolvedValueOnce(null)
@@ -289,7 +289,7 @@ describe('deleteCategory', () => {
   it('refuses to delete an Other category and changes nothing', async () => {
     const getFirstAsync = jest
       .fn()
-      .mockResolvedValueOnce({ user_version: 7 })
+      .mockResolvedValueOnce({ user_version: 8 })
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ kind: 'expense', is_default: 1 });
     const db = fakeDb({ getFirstAsync });
@@ -321,7 +321,7 @@ describe('logDueRecurring', () => {
   const due = (next_date: string) => ({ id: 7, ...RENT, next_date });
   const dbWith = (rows: unknown[], count: number) =>
     fakeDb({
-      getFirstAsync: jest.fn().mockResolvedValueOnce({ user_version: 7 }).mockResolvedValueOnce(null).mockResolvedValue({ count }),
+      getFirstAsync: jest.fn().mockResolvedValueOnce({ user_version: 8 }).mockResolvedValueOnce(null).mockResolvedValue({ count }),
       getAllAsync: jest.fn().mockResolvedValue(rows),
     });
 
@@ -381,7 +381,7 @@ describe('recurring detail actions', () => {
 
   const item = (next_date: string, active = 1) => ({ id: 7, ...RENT, next_date, active });
   const dbWith = (found: unknown) =>
-    fakeDb({ getFirstAsync: jest.fn().mockResolvedValueOnce({ user_version: 7 }).mockResolvedValueOnce(null).mockResolvedValue(found) });
+    fakeDb({ getFirstAsync: jest.fn().mockResolvedValueOnce({ user_version: 8 }).mockResolvedValueOnce(null).mockResolvedValue(found) });
   const statements = (db: Db) => (db.runAsync as jest.Mock).mock.calls;
 
   it('logRecurringNow logs today for a future payment and moves to the one after, in one SQL transaction', async () => {
@@ -449,7 +449,7 @@ describe('recurring detail actions', () => {
   it('getRecurringActivity returns the history and this year’s total', async () => {
     const getFirstAsync = jest
       .fn()
-      .mockResolvedValueOnce({ user_version: 7 })
+      .mockResolvedValueOnce({ user_version: 8 })
       .mockResolvedValueOnce(null)
       .mockResolvedValue({ count: 4, total: 34000000 });
     const db = fakeDb({ getFirstAsync, getAllAsync: jest.fn().mockResolvedValue([{ id: 1 }]) });
@@ -598,7 +598,7 @@ describe('deleteAllData', () => {
 describe('exportAll', () => {
   it('returns every table with the currency and a version marker', async () => {
     const rows = [{ id: 1 }];
-    const getFirstAsync = jest.fn().mockResolvedValueOnce({ user_version: 7 }).mockResolvedValueOnce(null).mockResolvedValue({ value: 'AED' });
+    const getFirstAsync = jest.fn().mockResolvedValueOnce({ user_version: 8 }).mockResolvedValueOnce(null).mockResolvedValue({ value: 'AED' });
     await openDb(fakeDb({ getFirstAsync, getAllAsync: jest.fn().mockResolvedValue(rows) }));
 
     const backup = await exportAll();
@@ -640,7 +640,7 @@ describe('migration', () => {
     const db = fakeDb({ getFirstAsync: jest.fn().mockResolvedValue({ user_version: 0 }) });
     await openDb(db);
 
-    expect(db.withTransactionAsync).toHaveBeenCalledTimes(7);
+    expect(db.withTransactionAsync).toHaveBeenCalledTimes(8);
     expect(db.execAsync).toHaveBeenCalledWith('PRAGMA user_version = 1');
     expect(db.execAsync).toHaveBeenCalledWith('PRAGMA user_version = 2');
     expect(db.execAsync).toHaveBeenCalledWith('PRAGMA user_version = 3');
@@ -648,6 +648,7 @@ describe('migration', () => {
     expect(db.execAsync).toHaveBeenCalledWith('PRAGMA user_version = 5');
     expect(db.execAsync).toHaveBeenCalledWith('PRAGMA user_version = 6');
     expect(db.execAsync).toHaveBeenCalledWith('PRAGMA user_version = 7');
+    expect(db.execAsync).toHaveBeenCalledWith('PRAGMA user_version = 8');
     // 32 categories + 1 Cash account, then 32 icon updates, then 32 emoji updates
     expect((db.runAsync as jest.Mock).mock.calls.length).toBe(97);
     expect(db.runAsync).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO categories'), 'Groceries', 'expense', '🛒', '#34A853', 0);
@@ -657,7 +658,7 @@ describe('migration', () => {
     const db = fakeDb({ getFirstAsync: jest.fn().mockResolvedValue({ user_version: 1 }) });
     await openDb(db);
 
-    expect(db.withTransactionAsync).toHaveBeenCalledTimes(6);
+    expect(db.withTransactionAsync).toHaveBeenCalledTimes(7);
     expect(db.execAsync).not.toHaveBeenCalledWith(expect.stringContaining('CREATE TABLE'));
     expect(db.execAsync).toHaveBeenCalledWith(expect.stringContaining('ALTER TABLE accounts ADD COLUMN type'));
     expect(db.execAsync).toHaveBeenCalledWith(expect.stringContaining('ALTER TABLE accounts ADD COLUMN limit_minor'));
@@ -669,13 +670,15 @@ describe('migration', () => {
     expect(db.execAsync).toHaveBeenCalledWith(expect.stringContaining('ALTER TABLE transactions ADD COLUMN is_salary'));
     expect(db.execAsync).toHaveBeenCalledWith(expect.stringContaining('ALTER TABLE recurring ADD COLUMN is_salary'));
     expect(db.execAsync).toHaveBeenCalledWith('PRAGMA user_version = 7');
+    expect(db.execAsync).toHaveBeenCalledWith("UPDATE accounts SET opening_minor = 0 WHERE type = 'credit'");
+    expect(db.execAsync).toHaveBeenCalledWith('PRAGMA user_version = 8');
   });
 
   it('a version 4 database gets a category order that matches the old one', async () => {
     const db = fakeDb({ getFirstAsync: jest.fn().mockResolvedValue({ user_version: 4 }) });
     await openDb(db);
 
-    expect(db.withTransactionAsync).toHaveBeenCalledTimes(3);
+    expect(db.withTransactionAsync).toHaveBeenCalledTimes(4);
     expect(db.execAsync).toHaveBeenCalledWith(expect.stringContaining('ALTER TABLE categories ADD COLUMN sort_order'));
     expect(db.execAsync).toHaveBeenCalledWith('UPDATE categories SET sort_order = id');
     expect(db.execAsync).toHaveBeenCalledWith('PRAGMA user_version = 5');
@@ -685,15 +688,16 @@ describe('migration', () => {
     const db = fakeDb({ getFirstAsync: jest.fn().mockResolvedValue({ user_version: 5 }) });
     await openDb(db);
 
-    expect(db.withTransactionAsync).toHaveBeenCalledTimes(2);
+    expect(db.withTransactionAsync).toHaveBeenCalledTimes(3);
     expect(db.runAsync).toHaveBeenCalledWith('UPDATE categories SET icon = ? WHERE icon = ?', '🍽️', 'utensils');
     expect(db.runAsync).toHaveBeenCalledTimes(32);
     expect(db.execAsync).toHaveBeenCalledWith('PRAGMA user_version = 6');
     expect(db.execAsync).toHaveBeenCalledWith('PRAGMA user_version = 7');
+    expect(db.execAsync).toHaveBeenCalledWith('PRAGMA user_version = 8');
   });
 
   it('does nothing when already migrated', async () => {
-    const db = fakeDb({ getFirstAsync: jest.fn().mockResolvedValue({ user_version: 7 }) });
+    const db = fakeDb({ getFirstAsync: jest.fn().mockResolvedValue({ user_version: 8 }) });
     await openDb(db);
     expect(db.withTransactionAsync).not.toHaveBeenCalled();
   });
@@ -708,7 +712,7 @@ describe('credit card limit', () => {
 
   // Opens a database, then queues what the limit check will read: the old transaction (when editing) and the card.
   async function open(rows: unknown[]) {
-    const getFirstAsync = jest.fn().mockResolvedValue({ user_version: 7 });
+    const getFirstAsync = jest.fn().mockResolvedValue({ user_version: 8 });
     const db = fakeDb({ getFirstAsync });
     await openDb(db);
     rows.forEach((row) => getFirstAsync.mockResolvedValueOnce(row));
@@ -769,7 +773,7 @@ describe('credit card limit', () => {
 
     await expect(
       addTransaction({ type: 'transfer', amount_minor: 900001, account_id: 2, to_account_id: 1, category_id: null, note: '', date: '2026-10-01', is_salary: 0 }),
-    ).rejects.toThrow('That is more than the $9,000.00 Visa owes.');
+    ).rejects.toThrow('That is more than the $9,000.00 used on Visa.');
     expect(db.runAsync).not.toHaveBeenCalled();
   });
 
@@ -785,7 +789,7 @@ describe('credit card limit', () => {
     await open([bank, { ...card, balance_minor: 0 }]);
     await expect(
       addTransaction({ type: 'transfer', amount_minor: 100, account_id: 2, to_account_id: 1, category_id: null, note: '', date: '2026-10-01', is_salary: 0 }),
-    ).rejects.toThrow('Visa doesn\'t owe anything.');
+    ).rejects.toThrow('Visa has nothing used to pay off.');
   });
 
   it('refuses an edit that raises what is owed past the limit', async () => {
@@ -878,7 +882,7 @@ describe('buildFilter by year', () => {
 
 describe('getYearInsights', () => {
   it('has twelve months and the year before, for the changes', async () => {
-    await openDb(fakeDb({ getFirstAsync: jest.fn().mockResolvedValue({ in_minor: 100, out_minor: 40, user_version: 7 }) }));
+    await openDb(fakeDb({ getFirstAsync: jest.fn().mockResolvedValue({ in_minor: 100, out_minor: 40, user_version: 8 }) }));
     const data = await getYearInsights('2026');
     expect(data.monthly).toHaveLength(12);
     expect(data.monthly[0].month).toBe('2026-01');
@@ -888,7 +892,7 @@ describe('getYearInsights', () => {
 
 describe('getInsights', () => {
   it('includes the period before, for the changes shown on Insights', async () => {
-    await openDb(fakeDb({ getFirstAsync: jest.fn().mockResolvedValue({ in_minor: 100, out_minor: 40, user_version: 7 }) }));
+    await openDb(fakeDb({ getFirstAsync: jest.fn().mockResolvedValue({ in_minor: 100, out_minor: 40, user_version: 8 }) }));
     const data = await getInsights('2026-10');
     expect(data.previous).toMatchObject({ in_minor: 100, out_minor: 40 });
     expect(data.summary).toMatchObject({ in_minor: 100, out_minor: 40 });
@@ -898,7 +902,7 @@ describe('getInsights', () => {
 describe('getEntryDefaults', () => {
   function withRows(rows: { last?: unknown; types?: unknown[]; categories?: unknown[] }) {
     return fakeDb({
-      getFirstAsync: jest.fn(async (sql: string) => (sql.includes('user_version') ? { user_version: 7 } : rows.last ?? null)) as Db['getFirstAsync'],
+      getFirstAsync: jest.fn(async (sql: string) => (sql.includes('user_version') ? { user_version: 8 } : rows.last ?? null)) as Db['getFirstAsync'],
       getAllAsync: jest.fn(async (sql: string) => {
         if (sql.includes('GROUP BY type')) return rows.types ?? [];
         if (sql.includes('GROUP BY category_id')) return rows.categories ?? [];

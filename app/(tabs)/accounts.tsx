@@ -73,10 +73,10 @@ export default function Accounts() {
                 </View>
                 <View style={styles.end}>
                   <Text style={[styles.amount, { color: colors.ink }]}>
-                    {mask(a.type === 'credit' && a.limit_minor ? Math.max(0, a.limit_minor + a.balance_minor) : a.balance_minor)}
+                    {mask(a.type === 'credit' && a.limit_minor ? Math.min(a.limit_minor, Math.max(0, a.limit_minor + a.balance_minor)) : a.balance_minor)}
                   </Text>
                   {a.type === 'credit' && a.limit_minor && (
-                    <Text style={{ color: colors.ink3, fontSize: 13, marginTop: 1 }}>Owed {mask(-a.balance_minor)}</Text>
+                    <Text style={{ color: colors.ink3, fontSize: 13, marginTop: 1 }}>of {mask(a.limit_minor)}</Text>
                   )}
                 </View>
                 <ChevronRight color={colors.ink3} size={20} />

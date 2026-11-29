@@ -19,7 +19,7 @@ export type Account = {
   id: number;
   name: string;
   type: AccountType;
-  opening_minor: number; // for a credit card this is minus the amount owed at the start
+  opening_minor: number; // starting balance; always 0 for a credit card (it starts with nothing used)
   color: string;
   limit_minor: number | null; // credit cards only
   due_day: number | null; // credit cards only: day of the month the payment is due, 1 to 31
