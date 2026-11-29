@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AccountDot } from '../../../src/components/AccountButton';
+import { Button } from '../../../src/components/Button';
 import { FadeScrollView } from '../../../src/components/FadeScrollView';
 import { MonthChips } from '../../../src/components/MonthChips';
 import { PressableScale } from '../../../src/components/PressableScale';
@@ -119,6 +120,17 @@ export default function AccountDetail() {
           ))}
         </View>
 
+        {credit && account.balance_minor < 0 && (
+          <View style={styles.pay}>
+            <Button
+              title="Log bill payment"
+              onPress={() => router.push({ pathname: '/add', params: { type: 'transfer', to: String(account.id), amount: String(-account.balance_minor) } })}
+              background={colors.ink}
+              color={colors.bg}
+            />
+          </View>
+        )}
+
         <MonthChips selected={month} earliest={earliest} onSelect={setMonth} />
 
         {rows.length === 0 ? (
@@ -141,6 +153,7 @@ const styles = StyleSheet.create({
   amount: { fontSize: 40, fontWeight: '800', letterSpacing: -1, maxWidth: '100%' },
   tag: { height: 26, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, justifyContent: 'center', marginTop: 4 },
   card: { borderRadius: 20, paddingHorizontal: 16, marginTop: 14 },
+  pay: { marginTop: 14 },
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingVertical: 13 },
   detailValue: { fontSize: 16, fontWeight: '600', flex: 1, textAlign: 'right' },
 });

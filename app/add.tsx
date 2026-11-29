@@ -28,22 +28,25 @@ const SAVE_LABELS = { expense: 'Add expense', income: 'Add income', transfer: 'M
 const NOTE_PLACEHOLDERS = { expense: 'Place or note', income: 'From who?' };
 
 // With ?id=5 the form edits that transaction; without it, it adds a new one, starting from the usual type, account and category.
+// ?type=transfer&to=3&amount=12000 opens a move into card 3 with the amount filled in (the card's "Log bill payment" button).
 export default function Add() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, type, to, amount } = useLocalSearchParams<{ id?: string; type?: string; to?: string; amount?: string }>();
   const accounts = useData(getAccountsWithBalance);
   const categories = useData(getCategories);
   const defaults = useData(getEntryDefaults);
   const editing = useData(() => (id ? getTransaction(Number(id)) : Promise.resolve(null)), [id]);
+  const preset = !id && type === 'transfer' && to ? { toId: Number(to), amountMinor: Number(amount ?? 0) } : null;
 
   if (!accounts || !categories || !defaults || editing === undefined) return null;
-  return <AddForm accounts={accounts} categories={categories} defaults={defaults} editing={editing} />;
+  return <AddForm accounts={accounts} categories={categories} defaults={defaults} editing={editing} preset={preset} />;
 }
 
-function AddForm({ accounts, categories, defaults, editing }: {
+function AddForm({ accounts, categories, defaults, editing, preset }: {
   accounts: (Account & { balance_minor: number })[];
   categories: Category[];
   defaults: EntryDefaults;
   editing: TransactionRow | null;
+  preset: { toId: number; amountMinor: number } | null;
 }) {
   const router = useRouter();
 
@@ -60,11 +63,13 @@ function AddForm({ accounts, categories, defaults, editing }: {
     return top && defaults.categoryCounts[top.id] ? top.id : null;
   }
 
-  const startType = editing?.type ?? defaults.type;
+  const startType = editing?.type ?? (preset ? 'transfer' : defaults.type);
   const [type, setType] = useState(startType);
-  const [amount, setAmount] = useState(editing ? minorToTyped(editing.amount_minor) : '');
-  const [fromSel, setFromSel] = useState<number | null>(editing?.account_id ?? defaults.lastAccountId);
-  const [toSel, setToSel] = useState<number | null>(editing?.to_account_id ?? null);
+  const [amount, setAmount] = useState(editing ? minorToTyped(editing.amount_minor) : preset ? minorToTyped(preset.amountMinor) : '');
+  // A preset payment comes from the account used last, unless that is the card itself; then from the first other account.
+  const presetFrom = accounts.find((a) => a.id !== preset?.toId)?.id ?? null;
+  const [fromSel, setFromSel] = useState<number | null>(editing?.account_id ?? (preset && (defaults.lastAccountId === null || defaults.lastAccountId === preset.toId) ? presetFrom : defaults.lastAccountId));
+  const [toSel, setToSel] = useState<number | null>(editing?.to_account_id ?? preset?.toId ?? null);
   const [categoryId, setCategoryId] = useState<number | null>(editing ? editing.category_id : mostUsedCategory(startType));
   const [note, setNote] = useState(editing?.note ?? '');
   const [date, setDate] = useState(editing?.date ?? today());

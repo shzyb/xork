@@ -120,7 +120,7 @@ function AccountForm({ editing, accountCount }: { editing: Account | null; accou
             ))}
           </ScrollView>
           <Field
-            label={isCredit ? 'Owed when you start tracking' : 'Starting balance'}
+            label={isCredit ? 'Owed now' : 'Starting balance'}
             value={opening}
             onChangeText={setOpening}
             placeholder="0"
