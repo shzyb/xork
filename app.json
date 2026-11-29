@@ -2,7 +2,7 @@
   "expo": {
     "name": "Dimedog",
     "slug": "dimedog",
-    "version": "1.1.3",
+    "version": "1.1.4",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "dimedog",
@@ -20,7 +20,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.shahzaibali.dimedog",
-      "versionCode": 5
+      "versionCode": 6
     },
     "web": {
       "output": "static",
