@@ -6,25 +6,45 @@ export const THEME_OPTIONS: { value: ThemeSetting; label: string }[] = [
   { value: 'dark', label: 'Dark' },
 ];
 
-export type AccountType = 'cash' | 'debit' | 'savings' | 'credit';
+export type AccountType = 'cash' | 'debit_card' | 'credit_card' | 'bank' | 'savings' | 'wallet' | 'other';
 
 export const ACCOUNT_TYPES: { value: AccountType; label: string; emoji: string }[] = [
   { value: 'cash', emoji: '💵', label: 'Cash' },
-  { value: 'debit', emoji: '🏦', label: 'Debit' },
+  { value: 'debit_card', emoji: '🏦', label: 'Debit card' },
+  { value: 'credit_card', emoji: '💳', label: 'Credit card' },
+  { value: 'bank', emoji: '🏛️', label: 'Bank' },
   { value: 'savings', emoji: '💰', label: 'Savings' },
-  { value: 'credit', emoji: '💳', label: 'Credit card' },
+  { value: 'wallet', emoji: '👛', label: 'Wallet' },
+  { value: 'other', emoji: '🏷️', label: 'Other' },
 ];
 
+// A tag for transactions. It never holds money: no balance, no starting amount.
 export type Account = {
   id: number;
   name: string;
   type: AccountType;
-  opening_minor: number; // starting balance; always 0 for a credit card (it starts with nothing used)
+  icon: string; // emoji
   color: string;
-  limit_minor: number | null; // credit cards only
-  due_day: number | null; // credit cards only: day of the month the payment is due, 1 to 31
+  limit_minor: number | null; // credit cards only: the monthly limit, optional
+  reset_day: number | null; // credit cards only: day of the month "used" starts again, 1 to 31
   created_at: string;
 };
+
+// Money tagged to one account in a period. `count` is every transaction tagged to it, expense or income.
+export type AccountSpend = {
+  id: number;
+  name: string;
+  type: AccountType;
+  icon: string;
+  color: string;
+  limit_minor: number | null;
+  spent_minor: number;
+  in_minor: number;
+  count: number;
+};
+
+// A credit card's use: expenses minus refunds tagged to it since its last reset day.
+export type CardUse = { limit_minor: number | null; used_minor: number; since: string };
 
 export type CategoryKind = 'expense' | 'income';
 
@@ -39,14 +59,13 @@ export type Category = {
   sort_order: number;
 };
 
-export type TransactionType = 'expense' | 'income' | 'transfer';
+export type TransactionType = 'expense' | 'income';
 
 export type Transaction = {
   id: number;
   type: TransactionType;
   amount_minor: number;
-  account_id: number;
-  to_account_id: number | null;
+  account_id: number | null; // optional account tag
   category_id: number | null;
   note: string;
   date: string;
@@ -66,7 +85,7 @@ export type Recurring = {
   name: string;
   type: 'expense' | 'income';
   amount_minor: number;
-  account_id: number;
+  account_id: number | null;
   category_id: number;
   freq: Frequency;
   anchor_day: number;
@@ -79,14 +98,13 @@ export type TransactionRow = Transaction & {
   category_name: string | null;
   category_icon: string | null;
   category_color: string | null;
-  account_name: string;
-  to_account_name: string | null;
+  account_name: string | null;
   recurring_name: string | null;
   recurring_freq: Frequency | null;
 };
 
 export type RecurringRow = Recurring & {
-  account_name: string;
+  account_name: string | null;
   category_name: string;
   category_icon: string;
   category_color: string;
@@ -98,7 +116,7 @@ export type TransactionFilter = {
   month: string | null;
   year: string | null; // a whole year (its twelve periods), from the Insights year view
   categoryId: number | null;
-  accountId: number | null; // matches the account a transaction is from or, for a transfer, moved to
+  accountId: number | null; // the account tag
 };
 
 export type CategorySpend = {
@@ -114,17 +132,6 @@ export type CategorySpend = {
 export type MonthTotals = { month: string; in_minor: number; out_minor: number };
 
 export type DaySpend = { day: number; total_minor: number };
-
-// Home's net worth chart: the balance before this month, each day's income minus expenses, and the balance on this date last month.
-// `prev…` is the period before: its starting balance, its daily changes, how many days it has, and the balance on the same day.
-export type NetWorthTrend = {
-  startMinor: number;
-  daily: DaySpend[];
-  prevStartMinor: number;
-  prevDaily: DaySpend[];
-  prevDays: number;
-  prevPointMinor: number;
-};
 
 // Everything the Insights screen shows for one month.
 export type InsightsData = {

@@ -65,7 +65,7 @@ export default function RecurringDetail() {
   const details: [string, string][] = [
     ['Frequency', FREQUENCY_LABEL[item.freq] + (item.freq === 'monthly' ? `, day ${item.anchor_day}` : '')],
     ['Next', item.active ? fullDate(item.next_date) : 'Paused'],
-    [income ? 'Paid into' : 'Paid from', item.account_name],
+    [income ? 'Paid into' : 'Paid from', item.account_name ?? 'No account'],
     ['Category', item.category_name],
     [`${income ? 'Income' : 'Expense'} in ${year}`, `${formatMoney(activity.yearTotal)}${activity.yearCount > 0 ? ` · ${activity.yearCount}×` : ''}`],
   ];

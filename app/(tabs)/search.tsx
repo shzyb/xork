@@ -12,7 +12,7 @@ import { RowBones } from '../../src/components/Skeleton';
 import type { PickerOption } from '../../src/components/PickerSheet';
 import { TransactionList } from '../../src/components/TransactionList';
 import {
-  getAccountsWithBalance, getCategories, getTransactionMonths, getTransactions, getTransactionTotals, NO_FILTER,
+  getAccounts, getCategories, getTransactionMonths, getTransactions, getTransactionTotals, NO_FILTER,
 } from '../../src/db';
 import { monthLabel } from '../../src/dates';
 import { fabClearance, fontSize, spacing, tabBarHeight, useColors } from '../../src/theme';
@@ -22,9 +22,9 @@ import { Text, TextInput } from '../../src/components/Text';
 
 const PAGE = 100;
 type FilterKey = 'type' | 'month' | 'category' | 'account';
-const TYPE_LABELS = { all: 'Everything', expense: 'Expenses', income: 'Income', transfer: 'Transfers' };
+const TYPE_LABELS = { all: 'Everything', expense: 'Expenses', income: 'Income' };
 
-export default function Activity() {
+export default function SearchTab() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const [filter, setFilter] = useState<TransactionFilter>(NO_FILTER);
@@ -33,7 +33,7 @@ export default function Activity() {
   const rows = useData(() => getTransactions(filter, limit), [filter, limit]);
   const totals = useData(() => getTransactionTotals(filter), [filter]);
   const categories = useData(getCategories);
-  const accounts = useData(getAccountsWithBalance);
+  const accounts = useData(getAccounts);
   const months = useData(getTransactionMonths);
 
   const { search, type, month, categoryId, accountId } = filter;
@@ -64,7 +64,7 @@ export default function Activity() {
 
   function pickerSheet() {
     if (picker === 'type') {
-      const options: PickerOption<TransactionFilter['type']>[] = (['all', 'expense', 'income', 'transfer'] as const).map((value) => ({
+      const options: PickerOption<TransactionFilter['type']>[] = (['all', 'expense', 'income'] as const).map((value) => ({
         value,
         label: TYPE_LABELS[value],
       }));
@@ -111,7 +111,7 @@ export default function Activity() {
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: colors.bg }]} edges={['top']}>
       <View style={[styles.header, { backgroundColor: colors.bg }]}>
-        <Text style={[styles.title, { color: colors.ink }]}>Activity</Text>
+        <Text style={[styles.title, { color: colors.ink }]}>Search</Text>
 
         <View style={[styles.filters, { backgroundColor: colors.bg }]}>
           <View style={[styles.search, { backgroundColor: colors.fill }]}>

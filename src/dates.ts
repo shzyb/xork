@@ -112,9 +112,16 @@ export function ordinalDay(n: number): string {
   return `${n}${suffix}`;
 }
 
-// The date a card payment is due in `month`; a due day of 31 becomes the 28th in February.
+// The date a day of the month falls on in `month`; a day of 31 becomes the 28th (or 30th) in shorter months.
 export function dueDateIn(month: string, dueDay: number): string {
   return month + '-' + String(Math.min(dueDay, getDaysInMonth(parseISO(month + '-01')))).padStart(2, '0');
+}
+
+// The most recent reset day of a credit card on or before `day`. A reset day of 31 in a shorter month is that month's last day.
+export function cardResetStart(day: string, resetDay: number): string {
+  const month = day.slice(0, 7);
+  const resetIn = (m: string) => m + '-' + String(Math.min(resetDay, daysInMonth(m))).padStart(2, '0');
+  return day >= resetIn(month) ? resetIn(month) : resetIn(shiftMonth(month, -1));
 }
 
 // The days of `month` for a calendar that starts on Monday, with null for the empty cells before the 1st.

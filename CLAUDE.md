@@ -10,13 +10,23 @@ Write the least code that works. When in doubt, choose the boring option and ask
 
 ## Scope (v1) — build only this
 
-1. **Transactions** — expense, income, or move money between my own accounts.
-2. **Accounts** — name and starting balance (e.g. Cash, Bank, Savings). Balance is calculated, never stored.
+1. **Transactions** — expense or income. Each has an amount, category, optional account tag, note and date.
+2. **Net total** — money in minus money out for the current month, calculated from transactions and never stored.
+   There is no balance and no "current holdings" figure. Accounts never affect it.
+2a. **Accounts (tags)** — a list I can grow. Each has a name, an emoji icon, a colour and a type
+   (cash, debit card, credit card, bank, savings, wallet, other). A transaction may carry one account tag, or none.
+   Accounts are only tags: no balance, no starting amount, no transfers. Credit cards may have an optional limit.
+   A credit card has a monthly limit and a reset day (1–31, e.g. my payday). Its "used" amount = expenses tagged to
+   it since the most recent reset day, minus income tagged to it in that same period (refunds). On the reset day
+   used goes back to 0. It is shown against the limit as a guide only. It never changes the balance and never
+   blocks a transaction. A reset day of 31 in a shorter month resets on that month's last day.
 3. **One app currency** — the user picks it once on first launch and can change it in Settings.
    Every amount in the app is shown in that currency. There is no per-account currency.
 4. **Categories** — name, emoji/icon, colour, optional monthly budget. Separate lists for spending and income.
 5. **Recurring items** — weekly, monthly or yearly. Logged automatically when the app opens and they're due.
 6. **Insights** — for a chosen month: total in, total out, spending by category, last 6 months in vs out.
+   By account tag: spending per account, spending per account type, number of transactions per account,
+   which account and type has the most expenses, and credit card used vs limit.
 7. **Export / import** — save all data to a JSON file and restore it (this is the only backup).
 8. **Notifications** — local only, scheduled on the phone (no push server, no network). Built from behaviour and
    fixed times; the user turns each kind on or off under Appearance → Notifications and cannot set times.
@@ -28,7 +38,7 @@ Write the least code that works. When in doubt, choose the boring option and ask
 
 ### Not in v1 (do not build, do not scaffold, do not "prepare for")
 Login, cloud sync, backend, analytics, crash reporting, ads, passcode/encryption,
-multiple currencies, per-account currencies, exchange rates or conversion of any kind, receipts/attachments, split transactions, savings goals, widgets, web version,
+multiple currencies, per-account currencies, exchange rates or conversion of any kind, transfers between accounts, per-account balances or starting amounts, receipts/attachments, split transactions, savings goals, widgets, web version,
 i18n, onboarding carousels (the single currency-picker screen is the only first-launch screen), feature flags, theming systems beyond light/dark.
 
 ## Stack — use exactly this
@@ -60,8 +70,8 @@ UI kits, other chart libraries, bottom-sheet libraries, form libraries, Axios, l
   tab behind a modal — updates immediately. It also re-runs on screen focus as a safety net.
   No pull-to-refresh, no manual reload buttons, no optimistic copies of data in component state.
 - **Acceptance check (must pass before any step is done):** with Home open, add an expense from the
-  modal → on Save the modal closes and Home already shows the new balance, the new row in Recent and
-  the updated "this month" total. Same for edit and delete from the detail screen, and for Activity,
+  modal → on Save the modal closes and Home already shows the new net total, the new row in Recent and
+  the updated "this month" spending. Same for edit and delete from the detail screen, and for Activity,
   Recurring and Insights if they are open in the background.
 - **Money:** store every amount as an integer × 100 (`2,450` → `245000`), whatever the currency, so
   changing currency never breaks stored data. All formatting goes through one `formatMoney(minor)` in
@@ -81,7 +91,8 @@ UI kits, other chart libraries, bottom-sheet libraries, form libraries, Axios, l
     amounts: 5,000 PKR becomes 5,000 USD. Show a confirmation that says exactly that before saving.
   - Changing currency is a write, so every open screen updates instantly (see above).
   - The amount keypad only allows decimals when the currency displays them (no `.` key for PKR).
-- **Transfers are not spending or income.** Never count them in In/Out totals.
+- **Net total:** Home's net total = income − expenses for the current month (the current pay period). Computed with SQL `SUM`.
+  Account tags, limits and card usage never change it.
 - **Loading:** the app is offline and local, so screens should never visibly load. Keep the splash screen
   up (`expo-splash-screen`, preventAutoHideAsync) until the database is open, migrations have run and
   due recurring items are logged. Then hide it, so Home appears already filled in. While `useData` is
@@ -133,6 +144,9 @@ src/__tests__/     tests for money, dates, db change listeners
   "Today" = the phone's local date, from one `today()` function.
 - Totals and balances use SQL `SUM` in `db.ts`. Never load every transaction into JS just to add them up.
 - Migrations only add things. Never drop a table or column that holds user data.
+  Two exceptions for the move to the tag model (schema version 9): it deletes existing `transfer` rows, and it rebuilds the
+  transactions and recurring tables so their account column can be empty (rows are copied across). Expenses, income,
+  categories and accounts are kept. The app does not prompt for a backup; export one in Settings before installing.
 - Every write that changes more than one row (delete account, delete category, import) runs in a
   single SQL transaction, so a failure changes nothing.
 
@@ -152,40 +166,38 @@ src/__tests__/     tests for money, dates, db change listeners
 ## Data model
 
 ```sql
-accounts     (id, name, type['cash'|'debit'|'savings'|'credit'], opening_minor, color,
-              limit_minor NULL, due_day NULL, created_at)   -- limit and due day: credit cards only
+accounts     (id, name, type['cash'|'debit_card'|'credit_card'|'bank'|'savings'|'wallet'|'other'], icon, color,
+              limit_minor NULL, reset_day NULL, created_at)   -- limit and reset day: credit cards only
 categories   (id, name, kind['expense'|'income'], icon, color, budget_minor NULL, is_default)
-transactions (id, type['expense'|'income'|'transfer'], amount_minor, account_id,
-              to_account_id NULL, category_id NULL,
+transactions (id, type['expense'|'income'], amount_minor, account_id NULL, category_id NULL,
               note, date 'YYYY-MM-DD', recurring_id NULL, created_at)
-recurring    (id, name, type['expense'|'income'], amount_minor, account_id, category_id,
+recurring    (id, name, type['expense'|'income'], amount_minor, account_id NULL, category_id,
               freq['weekly'|'monthly'|'yearly'], anchor_day, next_date, active)
 settings     (key, value)   -- currency, theme, onboarded
 ```
-Deleting a category moves its transactions to "Other". Deleting an account asks first and
-deletes its transactions. Seed default categories on first launch: Groceries, Dining out,
+Deleting a category moves its transactions to "Other". Deleting an account asks first, then only removes the tag:
+its transactions keep their amounts and get `account_id` NULL. No money is deleted with a tag.
+Seed default categories on first launch: Groceries, Dining out,
 Transport, Bills, Rent, Mobile & internet, Subscriptions, Shopping, Health, Family, Other /
-Salary, Freelance, Gifts, Other income. Seed one account called "Cash".
-A transfer moves the same amount out of one account and into the other.
-A credit card stores what is owed as a negative `opening_minor`, so balances and transfers work as for any account.
-It has a required limit and payment due day. Warn from 80% of the limit used (red from 95%). Adding or editing an
-expense or transfer-out that would push the card past its limit is refused. Payments and refunds are always
-allowed, and recurring items log regardless because the charge already happened.
+Salary, Freelance, Gifts, Other income. Seed one account called "Cash" (type cash).
+A credit card's used amount (since its last reset day, see Scope 2a) and limit are shown on its account screen and in Insights. Limits never block anything.
+Recurring items log with their account tag (if any) like any other transaction.
 
 ## Screens (Expo Router)
 
 ```
-app/(tabs)/index.tsx       Home: total balance, accounts, this month, upcoming, recent
-app/(tabs)/activity.tsx    All transactions, search, filter by month/type
+app/(tabs)/index.tsx       Home: search icon (top left) → Search, net total this month, in and out, spending chart, recent
+app/(tabs)/search.tsx      Search and filter all transactions by text, month, type, category, account (also a tab)
 app/(tabs)/recurring.tsx   Upcoming 30 days + list
 app/(tabs)/insights.tsx    Month picker, totals, by-category bars, 6-month bars
 app/add.tsx                Modal: amount → type/account → category → note/date → Save (one screen is fine)
 app/transaction/[id].tsx   Detail, edit, delete
-app/account/[id].tsx       Add/edit account (id = "new" for create)
+app/accounts.tsx           Settings → Accounts: the list of account tags, opens the edit form
+app/account/[id].tsx       Add/edit account tag: name, emoji, colour, type, optional limit and reset day (id = "new" for create)
 app/category/[id].tsx      Add/edit category
 app/recurring/[id].tsx     Add/edit recurring item
 app/welcome.tsx            First launch only: pick currency
-app/settings.tsx           Currency, categories list, export, import, delete all data
+app/settings.tsx           Payday, currency, categories, accounts, appearance, notifications, export, import, delete all data
 ```
 Design reference: `design/prototype.html` (Family-inspired: plain white canvas, black type, round colour
 category icons, icon-only tab bar with a floating black + button, and every action in a black floating

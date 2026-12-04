@@ -1,4 +1,17 @@
-import { shortRange, currentMonth, dayOfPeriod, daysInMonth, dueDateIn, keyRanges, monthGrid, occurrencesBetween, firstOnOrAfter, fullDate, lastMonths, monthName, monthShort, periodBounds, periodDayCount, periodOf, salaryPeriod, startDayPeriod, tomorrow, upcomingOccurrences, monthLabel, monthRange, nextOccurrence, prettyDate, shiftMonth, today, yesterday } from '../dates';
+import { cardResetStart, shortRange, currentMonth, dayOfPeriod, daysInMonth, dueDateIn, keyRanges, monthGrid, occurrencesBetween, firstOnOrAfter, fullDate, lastMonths, monthName, monthShort, periodBounds, periodDayCount, periodOf, salaryPeriod, startDayPeriod, tomorrow, upcomingOccurrences, monthLabel, monthRange, nextOccurrence, prettyDate, shiftMonth, today, yesterday } from '../dates';
+
+describe('cardResetStart', () => {
+  it('is the reset day this month once it has come, and the one before it until then', () => {
+    expect(cardResetStart('2026-10-25', 25)).toBe('2026-10-25');
+    expect(cardResetStart('2026-10-24', 25)).toBe('2026-09-25');
+  });
+
+  it('a reset day of 31 resets on the last day of shorter months', () => {
+    expect(cardResetStart('2026-02-28', 31)).toBe('2026-02-28');
+    expect(cardResetStart('2026-03-30', 31)).toBe('2026-02-28');
+    expect(cardResetStart('2026-03-31', 31)).toBe('2026-03-31');
+  });
+});
 
 describe('today', () => {
   it('is a local YYYY-MM-DD string', () => {

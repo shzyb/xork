@@ -1,5 +1,17 @@
 import { formatMoney } from './money';
-import type { DaySpend, InsightsData } from './types';
+import type { AccountSpend, AccountType, DaySpend, InsightsData } from './types';
+
+// The accounts of each type added together, biggest spending first. Types with no accounts do not appear.
+export function typeTotals(accounts: AccountSpend[]): { type: AccountType; spent_minor: number; count: number }[] {
+  const byType = new Map<AccountType, { type: AccountType; spent_minor: number; count: number }>();
+  for (const a of accounts) {
+    const row = byType.get(a.type) ?? { type: a.type, spent_minor: 0, count: 0 };
+    row.spent_minor += a.spent_minor;
+    row.count += a.count;
+    byType.set(a.type, row);
+  }
+  return [...byType.values()].sort((a, b) => b.spent_minor - a.spent_minor);
+}
 
 // Cumulative spending by day, in minor units. `length` days long; days with no spending carry the total forward.
 export function runningTotal(daily: DaySpend[], length: number): number[] {
@@ -9,11 +21,6 @@ export function runningTotal(daily: DaySpend[], length: number): number[] {
   }
   let sum = 0;
   return perDay.map((v) => (sum += v));
-}
-
-// Total balance at the end of each day, from `start` (the balance before day 1). `daily` is each day's income minus expenses.
-export function netWorthSeries(start: number, daily: DaySpend[], length: number): number[] {
-  return runningTotal(daily, length).map((v) => start + v);
 }
 
 export type Budget = { percent: number; state: 'ok' | 'warn' | 'over'; text: string };

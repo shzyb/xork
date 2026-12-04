@@ -11,7 +11,7 @@ import { Button } from '../../src/components/Button';
 import { ColorSwatches } from '../../src/components/ColorSwatches';
 import { Field } from '../../src/components/Field';
 import { SheetHeader } from '../../src/components/SheetHeader';
-import { addAccount, deleteAccount, getAccount, getAccountsWithBalance, updateAccount } from '../../src/db';
+import { addAccount, deleteAccount, getAccount, getAccounts, updateAccount } from '../../src/db';
 import { currentDecimals, minorToTyped, parseAmount } from '../../src/money';
 import { accountColors, sheet, spacing } from '../../src/theme';
 import { ACCOUNT_TYPES } from '../../src/types';
@@ -19,7 +19,7 @@ import type { Account, AccountType } from '../../src/types';
 import { useData } from '../../src/useData';
 import { Text } from '../../src/components/Text';
 
-// /account/new adds an account, /account/5 edits account 5.
+// /account/new adds an account tag, /account/5 edits account 5.
 export default function AccountScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const isNew = id === 'new';
@@ -28,7 +28,7 @@ export default function AccountScreen() {
   const lastShown = useRef(loaded);
   if (loaded) lastShown.current = loaded;
   const editing = isNew ? loaded : (loaded ?? lastShown.current);
-  const accounts = useData(getAccountsWithBalance);
+  const accounts = useData(getAccounts);
 
   if (editing === undefined || !accounts) return null;
   if (!isNew && editing === null) return null;
@@ -39,31 +39,31 @@ function AccountForm({ editing, accountCount }: { editing: Account | null; accou
   const router = useRouter();
   const [name, setName] = useState(editing?.name ?? '');
   const [type, setType] = useState<AccountType>(editing?.type ?? 'cash');
-  const [opening, setOpening] = useState(editing ? minorToTyped(Math.abs(editing.opening_minor)) : '');
   const [limit, setLimit] = useState(editing?.limit_minor ? minorToTyped(editing.limit_minor) : '');
-  const [dueDay, setDueDay] = useState(editing?.due_day ? String(editing.due_day) : '');
+  const [resetDay, setResetDay] = useState(editing?.reset_day ? String(editing.reset_day) : '');
   const [color, setColor] = useState(editing?.color ?? accountColors[accountCount % accountColors.length]);
   const [error, setError] = useState('');
-  const isCredit = type === 'credit';
+  const icon = ACCOUNT_TYPES.find((t) => t.value === type)?.emoji ?? '🏷️';
+  const isCredit = type === 'credit_card';
   const decimalPad = currentDecimals() === 0 ? 'number-pad' : 'decimal-pad';
 
   async function save() {
     if (name.trim() === '') return setError('Enter a name.');
-    // A credit card has no starting amount: it starts with nothing used, so only its limit and due day are kept.
-    if (!isCredit && !/^\d*\.?\d*$/.test(opening.trim())) return setError('Enter the starting balance as a number.');
-    const openingMinor = isCredit ? 0 : parseAmount(opening.trim());
     let limitMinor: number | null = null;
-    let due: number | null = null;
-    if (isCredit) {
-      limitMinor = /^\d*\.?\d*$/.test(limit.trim()) ? parseAmount(limit.trim()) : 0;
-      if (limitMinor <= 0) return setError('Enter a credit limit above zero.');
-      due = /^\d{1,2}$/.test(dueDay.trim()) ? Number(dueDay.trim()) : 0;
-      if (due < 1 || due > 31) return setError('Enter a due day from 1 to 31.');
+    let reset: number | null = null;
+    // A limit and a reset day are only kept for credit cards. Both are optional, but a limit needs a reset day.
+    if (isCredit && limit.trim() !== '') {
+      if (!/^\d*\.?\d*$/.test(limit.trim())) return setError('Enter the limit as a number.');
+      limitMinor = parseAmount(limit.trim());
+      if (limitMinor <= 0) return setError('Enter a limit above zero, or leave it empty.');
     }
-    const account = {
-      name: name.trim(), type, opening_minor: openingMinor, color,
-      limit_minor: limitMinor, due_day: due,
-    };
+    if (isCredit && resetDay.trim() !== '') {
+      if (!/^\d{1,2}$/.test(resetDay.trim())) return setError('Enter a reset day from 1 to 31.');
+      reset = Number(resetDay.trim());
+      if (reset < 1 || reset > 31) return setError('Enter a reset day from 1 to 31.');
+    }
+    if (limitMinor !== null && reset === null) return setError('Enter the day the used amount resets.');
+    const account = { name: name.trim(), type, icon, color, limit_minor: limitMinor, reset_day: reset };
     try {
       if (editing) await updateAccount(editing.id, account);
       else await addAccount(account);
@@ -75,8 +75,7 @@ function AccountForm({ editing, accountCount }: { editing: Account | null; accou
 
   function confirmDelete() {
     if (!editing) return;
-    if (accountCount < 2) return setError('Keep at least one account.');
-    Alert.alert(`Delete ${editing.name}?`, 'This also deletes all of its transactions. This cannot be undone.', [
+    Alert.alert(`Delete ${editing.name}?`, 'Its transactions keep their amounts and just lose this account tag. This cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -100,9 +99,9 @@ function AccountForm({ editing, accountCount }: { editing: Account | null; accou
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <FadeScrollView style={styles.flex} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
           <View style={styles.preview}>
-            <AccountDot account={{ type, color }} size={88} />
+            <AccountDot account={{ icon, color }} size={88} />
           </View>
-          <Field label="Account name" value={name} onChangeText={setName} placeholder="e.g. Bank" maxLength={32} />
+          <Field label="Account name" value={name} onChangeText={setName} placeholder="e.g. HBL debit" maxLength={32} />
           <Text style={styles.label}>Type</Text>
           <View style={styles.types}>
             {ACCOUNT_TYPES.map((t) => (
@@ -117,13 +116,10 @@ function AccountForm({ editing, accountCount }: { editing: Account | null; accou
               </PressableScale>
             ))}
           </View>
-          {!isCredit && (
-            <Field label="Starting balance" value={opening} onChangeText={setOpening} placeholder="0" keyboardType={decimalPad} />
-          )}
           {isCredit && (
             <>
-              <Field label="Credit limit" value={limit} onChangeText={setLimit} placeholder="e.g. 100000" keyboardType={decimalPad} />
-              <Field label="Payment due day of the month" value={dueDay} onChangeText={setDueDay} placeholder="e.g. 15" keyboardType="number-pad" maxLength={2} />
+              <Field label="Monthly limit (optional)" value={limit} onChangeText={setLimit} placeholder="e.g. 100000" keyboardType={decimalPad} />
+              <Field label="Used amount resets on day of the month" value={resetDay} onChangeText={setResetDay} placeholder="e.g. 25" keyboardType="number-pad" maxLength={2} />
             </>
           )}
           <Text style={styles.label}>Colour</Text>

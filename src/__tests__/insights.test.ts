@@ -1,5 +1,23 @@
 import { setAppCurrency } from '../money';
-import { budgetStatus, creditStatus, dayParts, dueText, netWorthSeries, runningTotal } from '../insights';
+import { budgetStatus, creditStatus, dayParts, dueText, runningTotal, typeTotals } from '../insights';
+
+describe('typeTotals', () => {
+  const account = (id: number, type: 'cash' | 'debit_card' | 'credit_card', spent_minor: number, count: number) => ({
+    id, name: `A${id}`, type, icon: '💵', color: '#000', limit_minor: null, spent_minor, in_minor: 0, count,
+  });
+
+  it('adds the accounts of each type together, biggest spending first', () => {
+    const totals = typeTotals([account(1, 'cash', 500, 2), account(2, 'debit_card', 900, 3), account(3, 'cash', 700, 4)]);
+    expect(totals).toEqual([
+      { type: 'cash', spent_minor: 1200, count: 6 },
+      { type: 'debit_card', spent_minor: 900, count: 3 },
+    ]);
+  });
+
+  it('is empty when there are no accounts', () => {
+    expect(typeTotals([])).toEqual([]);
+  });
+});
 
 beforeEach(() => setAppCurrency('USD'));
 
@@ -15,17 +33,6 @@ describe('runningTotal', () => {
 
   it('is flat zero with no spending', () => {
     expect(runningTotal([], 3)).toEqual([0, 0, 0]);
-  });
-});
-
-describe('netWorthSeries', () => {
-  it('starts from the balance before the month and carries it forward on quiet days', () => {
-    const daily = [{ day: 2, total_minor: -3000 }, { day: 4, total_minor: 10000 }];
-    expect(netWorthSeries(50000, daily, 5)).toEqual([50000, 47000, 47000, 57000, 57000]);
-  });
-
-  it('can go below zero', () => {
-    expect(netWorthSeries(-1000, [{ day: 1, total_minor: -500 }], 2)).toEqual([-1500, -1500]);
   });
 });
 

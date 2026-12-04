@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { ArrowLeftRight, Check } from 'lucide-react-native';
+import { Check } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
 import { PressableScale } from './PressableScale';
 import { prettyDate } from '../dates';
@@ -31,12 +31,10 @@ export function TransactionLine({ t, onPress, selected }: { t: TransactionRow; o
   const colors = useColors();
   const router = useRouter();
   const income = t.type === 'income';
-  const transfer = t.type === 'transfer';
   const note = t.note.trim();
-  const category = transfer ? 'Transfer' : t.category_name ?? 'Other';
-  const accounts = transfer ? `${t.account_name} → ${t.to_account_name ?? 'deleted account'}` : t.account_name;
-  // A note becomes the title; the category then moves down beside the account. Transfers have no category to show.
-  const subtitle = note && !transfer ? `${category} · ${accounts}` : accounts;
+  const category = t.category_name ?? 'Other';
+  // A note becomes the title; the category then moves down beside the account tag, if there is one.
+  const subtitle = note ? [category, t.account_name].filter(Boolean).join(' · ') : (t.account_name ?? '');
 
   return (
     <PressableScale
@@ -44,13 +42,7 @@ export function TransactionLine({ t, onPress, selected }: { t: TransactionRow; o
       onPress={onPress ?? (() => router.push(`/transaction/${t.id}`))}
       style={styles.row}
     >
-      {transfer ? (
-        <View style={[styles.transferIcon, { backgroundColor: colors.ink }]}>
-          <ArrowLeftRight color={colors.bg} size={20} />
-        </View>
-      ) : (
-        <CategoryIcon name={t.category_icon} color={t.category_color} recurring={t.recurring_id !== null} />
-      )}
+      <CategoryIcon name={t.category_icon} color={t.category_color} recurring={t.recurring_id !== null} />
       <View style={styles.main}>
         <Text style={[styles.title, { color: colors.ink }]} numberOfLines={1}>
           {note || category}
@@ -69,7 +61,6 @@ export function TransactionLine({ t, onPress, selected }: { t: TransactionRow; o
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 64 },
-  transferIcon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   main: { flex: 1 },
   title: { fontSize: 16.5, fontWeight: '600' },
   amount: { fontSize: 16.5, fontWeight: '600' },

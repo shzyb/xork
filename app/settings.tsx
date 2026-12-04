@@ -3,7 +3,7 @@ import { FadeScrollView } from '../src/components/FadeScrollView';
 import { File, Paths } from 'expo-file-system';
 import { useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
-import { Bell, CalendarDays, ChevronLeft, ChevronRight, Download, FlaskConical, Globe, SunMoon, Tag, Trash2, Upload } from 'lucide-react-native';
+import { Bell, CalendarDays, ChevronLeft, ChevronRight, Download, FlaskConical, Globe, SunMoon, Tag, Trash2, Upload, Wallet } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import Constants from 'expo-constants';
 import { useState } from 'react';
@@ -148,6 +148,12 @@ export default function Settings() {
           title="Categories & budgets"
           subtitle="Create categories, set monthly limits"
           onPress={() => router.push('/categories')}
+        />
+        <ActionRow
+          Icon={Wallet}
+          title="Accounts"
+          subtitle="Cards, cash and other tags for transactions"
+          onPress={() => router.push('/accounts')}
         />
 
         <ListHeading>Preferences</ListHeading>

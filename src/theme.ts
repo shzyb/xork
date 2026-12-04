@@ -75,7 +75,7 @@ export const sheet = {
 };
 
 // Icon circles in the add sheet.
-export const actionColors = { expense: '#EF4444', income: '#34A853', transfer: '#3B82F6' };
+export const actionColors = { expense: '#EF4444', income: '#34A853' };
 
 export const accountColors = ['#111111', '#FF9F0A', '#3B82F6', '#8B5CF6', '#EC4899', '#14B8A6', '#EF4444'];
 

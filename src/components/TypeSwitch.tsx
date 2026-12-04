@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from 'react-native';
-import { ArrowDown, ArrowLeftRight, ArrowUp } from 'lucide-react-native';
+import { ArrowDown, ArrowUp } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { PressableScale } from './PressableScale';
 import { Text } from './Text';
@@ -10,7 +10,6 @@ import type { TransactionType } from '../types';
 const OPTIONS: { type: TransactionType; label: string; Icon: LucideIcon }[] = [
   { type: 'expense', label: 'Expense', Icon: ArrowUp },
   { type: 'income', label: 'Income', Icon: ArrowDown },
-  { type: 'transfer', label: 'Move', Icon: ArrowLeftRight },
 ];
 const SIZE = 40; // a closed segment is a square with the icon centred
 const ICON = 18;
@@ -26,7 +25,7 @@ AccessibilityInfo.addEventListener('reduceMotionChanged', (on) => {
   reduceMotion = on;
 });
 
-// A pill with Expense, Income and Move. The chosen one opens to show its label; the others are icons only.
+// A pill with Expense and Income. The chosen one opens to show its label; the other is an icon only.
 export function TypeSwitch({ value, onChange }: { value: TransactionType; onChange: (type: TransactionType) => void }) {
   return (
     <View accessibilityRole="tablist" style={styles.pill}>
@@ -64,7 +63,7 @@ function Segment({ option, active, onPress }: { option: (typeof OPTIONS)[number]
     >
       <PressableScale
         accessibilityRole="tab"
-        accessibilityLabel={label === 'Move' ? 'Move money' : label}
+        accessibilityLabel={label}
         accessibilityState={{ selected: active }}
         hitSlop={2}
         onPress={onPress}

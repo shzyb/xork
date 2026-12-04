@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FadeScrollView } from '../../src/components/FadeScrollView';
-import { ArrowLeftRight, Trash2 } from 'lucide-react-native';
+import { Trash2 } from 'lucide-react-native';
 import { useRef, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { PressableScale } from '../../src/components/PressableScale';
@@ -29,13 +29,11 @@ export default function TransactionDetail() {
   if (!t) return null;
 
   const income = t.type === 'income';
-  const transfer = t.type === 'transfer';
   const details: { label: string; value: string; onPress?: () => void }[] = [];
-  if (t.note) details.push({ label: transfer ? 'Note' : income ? 'From' : 'Place', value: t.note });
+  if (t.note) details.push({ label: income ? 'From' : 'Place', value: t.note });
   if (t.category_name) details.push({ label: 'Category', value: t.category_name });
   details.push({ label: 'Date', value: fullDate(t.date) });
-  details.push({ label: transfer ? 'From' : income ? 'Into' : 'Paid from', value: t.account_name });
-  if (transfer) details.push({ label: 'To', value: t.to_account_name ?? 'Deleted account' });
+  details.push({ label: income ? 'Into' : 'Paid from', value: t.account_name ?? 'No account' });
   if (t.recurring_id !== null && t.recurring_name && t.recurring_freq) {
     const recurringId = t.recurring_id;
     details.push({
@@ -68,14 +66,8 @@ export default function TransactionDetail() {
       <SheetHeader title="" onClose={() => router.back()} />
       <FadeScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <View style={styles.hero}>
-          {transfer ? (
-            <View style={styles.transferIcon}>
-              <ArrowLeftRight color={sheet.ink} size={28} />
-            </View>
-          ) : (
-            <CategoryIcon name={t.category_icon} color={t.category_color} size={64} />
-          )}
-          <Text style={styles.kind}>{transfer ? 'Moved between your accounts' : income ? 'Income' : 'Expense'}</Text>
+          <CategoryIcon name={t.category_icon} color={t.category_color} size={64} />
+          <Text style={styles.kind}>{income ? 'Income' : 'Expense'}</Text>
           <Text style={[styles.amount, income && { color: sheet.pos }]}>
             {income ? '+ ' : ''}{formatMoney(t.amount_minor)}
           </Text>
@@ -118,7 +110,6 @@ const styles = StyleSheet.create({
   scroll: { flexShrink: 1 },
   content: { paddingBottom: spacing.lg },
   hero: { alignItems: 'center', gap: 6, paddingBottom: 6 },
-  transferIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: sheet.card2, alignItems: 'center', justifyContent: 'center' },
   kind: { color: sheet.ink2, fontSize: 15, marginTop: 6 },
   amount: { color: sheet.ink, fontSize: 40, fontWeight: '800', letterSpacing: -1 },
   card: { backgroundColor: sheet.card, borderRadius: 20, paddingHorizontal: 16, marginTop: 14 },

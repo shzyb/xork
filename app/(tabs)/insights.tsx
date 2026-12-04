@@ -13,11 +13,14 @@ import { Sheet } from '../../src/components/Sheet';
 import { SheetHeader } from '../../src/components/SheetHeader';
 import { Text } from '../../src/components/Text';
 import { Button } from '../../src/components/Button';
-import { currentPeriodKey, getEarliestMonth, getInsights, getYearInsights, periodDates } from '../../src/db';
+import { AccountDot } from '../../src/components/AccountButton';
+import { currentPeriodKey, getEarliestMonth, getInsights, getMonthAccountTotals, getYearAccountTotals, getYearInsights, periodDates } from '../../src/db';
 import { monthLabel, monthShort, shiftMonth, shortRange } from '../../src/dates';
+import { typeTotals } from '../../src/insights';
 import { formatMoney } from '../../src/money';
 import { actionColors, fabClearance, fontSize, sheet, spacing, useColors } from '../../src/theme';
-import type { CategorySpend, InsightsData, MonthTotals } from '../../src/types';
+import { ACCOUNT_TYPES } from '../../src/types';
+import type { AccountSpend, CategorySpend, InsightsData, MonthTotals } from '../../src/types';
 import { useData } from '../../src/useData';
 
 const TOP_COUNT = 5;
@@ -60,6 +63,10 @@ export default function Insights() {
   const earliest = useData(getEarliestMonth);
   const monthData = useData(() => (scope === 'month' ? getInsights(month) : Promise.resolve(null)), [scope, month]);
   const yearData = useData(() => (scope === 'year' ? getYearInsights(year) : Promise.resolve(null)), [scope, year]);
+  const accountData = useData(
+    () => (scope === 'month' ? getMonthAccountTotals(month) : getYearAccountTotals(year)),
+    [scope, month, year],
+  );
 
   // The group of smaller categories folds back up when you leave the tab or change period.
   useFocusEffect(useCallback(() => () => setExpanded(false), []));
@@ -147,12 +154,10 @@ export default function Insights() {
                 onOpen={(id) => router.push({ pathname: '/category-activity', params: scope === 'month' ? { id: String(id), month } : { id: String(id), year } })}
               />
             )}
+
+            {accountData && <AccountSection accounts={accountData} out={view.summary.out_minor} />}
           </>
         )}
-
-        <Text style={[styles.foot, { color: colors.ink3 }]}>
-          Moving money between your own accounts isn't counted as expense or income.
-        </Text>
       </FadeScrollView>
 
       {filtering && (
@@ -309,6 +314,112 @@ function CategoryList({ rows, out, expanded, onToggle, onOpen }: {
   );
 }
 
+// Where the money went by account, in three parts: the tag summary, the totals by type and by account, and the credit
+// cards' use against their limits. Spending with no account is shown as "No account", so the parts add up to the period's spending.
+function AccountSection({ accounts, out }: { accounts: AccountSpend[]; out: number }) {
+  const colors = useColors();
+  const tagged = accounts.reduce((n, a) => n + a.spent_minor, 0);
+  const untagged = Math.max(0, out - tagged);
+  const used = accounts.filter((a) => a.count > 0);
+  const types = typeTotals(accounts).filter((t) => t.spent_minor > 0);
+  const cards = accounts.filter((a) => a.type === 'credit_card' && a.limit_minor !== null);
+  const typeLabel = (type: AccountSpend['type']) => ACCOUNT_TYPES.find((t) => t.value === type);
+  const share = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : 0);
+
+  if (used.length === 0) {
+    return (
+      <>
+        <ListHeading>Accounts</ListHeading>
+        <Text style={[styles.hint, { color: colors.ink2 }]}>Tag an expense or income with an account to see where it goes here.</Text>
+      </>
+    );
+  }
+
+  const mostUsed = used.reduce((best, a) => (a.count > best.count ? a : best));
+  const mostSpent = used.reduce((best, a) => (a.spent_minor > best.spent_minor ? a : best));
+  const topType = types[0] ? typeLabel(types[0].type) : undefined;
+  const headlines = [
+    { headline: `${mostUsed.name} is your most used account`, body: `${mostUsed.count} ${mostUsed.count === 1 ? 'transaction' : 'transactions'}` },
+    { headline: `${mostSpent.name} has the most spending`, body: `${formatMoney(mostSpent.spent_minor)} spent` },
+    ...(topType && types[0]
+      ? [{ headline: `${topType.label} accounts are your biggest type`, body: `${formatMoney(types[0].spent_minor)} spent` }]
+      : []),
+  ];
+
+  return (
+    <>
+      <ListHeading>Accounts</ListHeading>
+      <View style={[styles.insights, { backgroundColor: colors.fill }]}>
+        {headlines.map((item, i) => (
+          <View key={item.headline} style={[styles.insight, i > 0 && { borderTopWidth: 1, borderTopColor: colors.ink3, borderStyle: 'dashed' }]}>
+            <Text style={[styles.insightHead, { color: colors.ink }]}>{item.headline}</Text>
+            <Text style={[styles.insightBody, { color: colors.ink2 }]}>{item.body}</Text>
+          </View>
+        ))}
+      </View>
+
+      <ListHeading>By type</ListHeading>
+      {types.map((t) => (
+        <View key={t.type} style={styles.block}>
+          <View style={styles.line}>
+            <Text style={[styles.rowTitle, { color: colors.ink }]}>{`${typeLabel(t.type)?.emoji ?? ''} ${typeLabel(t.type)?.label ?? ''}`}</Text>
+            <Text style={{ color: colors.ink2, fontSize: 14 }}>{`${formatMoney(t.spent_minor)} · ${percent(t.spent_minor, tagged)}`}</Text>
+          </View>
+          <View style={[styles.bar, { backgroundColor: colors.fill }]}>
+            <View style={[styles.barFill, { backgroundColor: colors.ink, width: `${share(t.spent_minor, tagged)}%` }]} />
+          </View>
+        </View>
+      ))}
+
+      <ListHeading>By account</ListHeading>
+      {used.map((a) => (
+        <View key={a.id} style={styles.row}>
+          <AccountDot account={a} size={36} />
+          <View style={styles.main}>
+            <Text style={[styles.rowTitle, { color: colors.ink }]} numberOfLines={1}>{a.name}</Text>
+            <Text style={{ color: colors.ink2, fontSize: 14 }}>{a.count} {a.count === 1 ? 'transaction' : 'transactions'}</Text>
+          </View>
+          <View style={styles.end}>
+            <Text style={[styles.rowTitle, { color: colors.ink }]}>{formatMoney(a.spent_minor)}</Text>
+            <Text style={{ color: colors.ink2, fontSize: 14, marginTop: 2 }}>{percent(a.spent_minor, out)}</Text>
+          </View>
+        </View>
+      ))}
+      {untagged > 0 && (
+        <View style={styles.row}>
+          <View style={[styles.plain, { backgroundColor: colors.fill }]} />
+          <View style={styles.main}>
+            <Text style={[styles.rowTitle, { color: colors.ink }]}>No account</Text>
+            <Text style={{ color: colors.ink2, fontSize: 14 }}>Not tagged to an account</Text>
+          </View>
+          <View style={styles.end}>
+            <Text style={[styles.rowTitle, { color: colors.ink }]}>{formatMoney(untagged)}</Text>
+            <Text style={{ color: colors.ink2, fontSize: 14, marginTop: 2 }}>{percent(untagged, out)}</Text>
+          </View>
+        </View>
+      )}
+
+      {cards.length > 0 && <ListHeading>Credit cards</ListHeading>}
+      {cards.map((a) => {
+        const usedMinor = a.spent_minor - a.in_minor;
+        const limit = a.limit_minor ?? 0;
+        const over = usedMinor > limit;
+        return (
+          <View key={a.id} style={styles.block}>
+            <View style={styles.line}>
+              <Text style={[styles.rowTitle, { color: colors.ink }]} numberOfLines={1}>{a.name}</Text>
+              <Text style={{ color: over ? colors.neg : colors.ink2, fontSize: 14 }}>{`${formatMoney(usedMinor)} of ${formatMoney(limit)}`}</Text>
+            </View>
+            <View style={[styles.bar, { backgroundColor: colors.fill }]}>
+              <View style={[styles.barFill, { backgroundColor: over ? colors.neg : colors.ink, width: `${Math.min(100, Math.max(0, share(usedMinor, limit)))}%` }]} />
+            </View>
+          </View>
+        );
+      })}
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   header: { paddingHorizontal: spacing.xl },
@@ -338,5 +449,10 @@ const styles = StyleSheet.create({
   end: { alignItems: 'flex-end', maxWidth: '45%' },
   rowTitle: { fontSize: 16.5, fontWeight: '600' },
   more: { alignSelf: 'center', minHeight: 44, paddingHorizontal: 20, borderRadius: 22, alignItems: 'center', justifyContent: 'center', marginVertical: spacing.sm },
-  foot: { fontSize: 12.5, lineHeight: 19, marginTop: 26 },
+  hint: { fontSize: 14, lineHeight: 20, marginTop: spacing.sm },
+  block: { marginTop: spacing.md },
+  line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 6 },
+  bar: { height: 8, borderRadius: 4, overflow: 'hidden' },
+  barFill: { height: 8, borderRadius: 4 },
+  plain: { width: 36, height: 36, borderRadius: 18 },
 });

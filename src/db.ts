@@ -1,12 +1,12 @@
 import { openDatabaseAsync } from 'expo-sqlite';
-import { dayOfPeriod, firstOnOrAfter, keyRanges, monthRange, nextOccurrence, periodBounds, periodDayCount, periodOf, shiftDays, today } from './dates';
+import { cardResetStart, dayOfPeriod, firstOnOrAfter, keyRanges, monthRange, nextOccurrence, periodBounds, periodDayCount, periodOf, shiftDays, today } from './dates';
 import type { DayRange, PayCalendar } from './dates';
-import { formatMoney, setAppCurrency } from './money';
+import { setAppCurrency } from './money';
 import { ICON_NAMES, toEmoji } from './emoji';
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, SCHEMA } from './seed';
 import { BACKUP_VERSION } from './backup';
 import type { Backup } from './backup';
-import type { Account, Category, CategorySpend, DaySpend, InsightsData, MonthTotals, NetWorthTrend, NotifyFacts, NotifyKind, Payday, Recurring, RecurringRow, Transaction, ThemeSetting, TransactionFilter, TransactionRow, YearInsights } from './types';
+import type { Account, AccountSpend, CardUse, Category, CategorySpend, DaySpend, InsightsData, MonthTotals, NotifyFacts, NotifyKind, Payday, Recurring, RecurringRow, Transaction, ThemeSetting, TransactionFilter, TransactionRow, YearInsights } from './types';
 import { NOTIFY_OPTIONS } from './types';
 
 // The small part of expo-sqlite that we use, so tests can pass a fake.
@@ -109,9 +109,10 @@ async function migrate(handle: Db) {
   if (version < 6) await migrateToV6(handle);
   if (version < 7) await migrateToV7(handle);
   if (version < 8) await migrateToV8(handle);
+  if (version < 9) await migrateToV9(handle);
 }
 
-// The default categories and the "Cash" account. Used for a new database and after "Delete all data".
+// The default categories. Used for a new database and after "Delete all data".
 async function seedDefaults(handle: Db) {
   const insertCategory = 'INSERT INTO categories (name, kind, icon, color, is_default) VALUES (?, ?, ?, ?, ?)';
   for (const [name, icon, color] of EXPENSE_CATEGORIES) {
@@ -120,6 +121,10 @@ async function seedDefaults(handle: Db) {
   for (const [name, icon, color] of INCOME_CATEGORIES) {
     await handle.runAsync(insertCategory, name, 'income', toEmoji(icon), color, name === 'Other income' ? 1 : 0);
   }
+}
+
+// The one account every new app starts with. Written in the first schema's columns; migrateToV9 fills in the rest.
+async function seedCashV1(handle: Db) {
   await handle.runAsync(
     'INSERT INTO accounts (name, opening_minor, color, created_at) VALUES (?, ?, ?, ?)',
     'Cash', 0, '#FF9F0A', new Date().toISOString(),
@@ -130,6 +135,7 @@ async function migrateToV1(handle: Db) {
   await handle.withTransactionAsync(async () => {
     await handle.execAsync(SCHEMA);
     await seedDefaults(handle);
+    await seedCashV1(handle);
     await handle.execAsync('PRAGMA user_version = 1');
   });
 }
@@ -192,6 +198,64 @@ async function migrateToV8(handle: Db) {
   await handle.withTransactionAsync(async () => {
     await handle.execAsync("UPDATE accounts SET opening_minor = 0 WHERE type = 'credit'");
     await handle.execAsync('PRAGMA user_version = 8');
+  });
+}
+
+// Accounts become tags: no transfers, no balances. Transfer rows are deleted. Accounts get an emoji and a reset day,
+// and the card types get their new names. Transactions and recurring items may now have no account, which SQLite
+// can't change in place, so both tables are rebuilt with their rows copied across. Old columns (opening, due day,
+// transfer target) stay in the table, unused.
+async function migrateToV9(handle: Db) {
+  await handle.withTransactionAsync(async () => {
+    await handle.execAsync("DELETE FROM transactions WHERE type = 'transfer'");
+    await handle.execAsync("ALTER TABLE accounts ADD COLUMN icon TEXT NOT NULL DEFAULT '🏦'");
+    await handle.execAsync('ALTER TABLE accounts ADD COLUMN reset_day INTEGER');
+    await handle.execAsync("UPDATE accounts SET type = 'debit_card' WHERE type = 'debit'");
+    await handle.execAsync("UPDATE accounts SET type = 'credit_card' WHERE type = 'credit'");
+    // A card's old due day is the closest thing it had to a day of the month, so it becomes the reset day.
+    await handle.execAsync("UPDATE accounts SET reset_day = due_day WHERE type = 'credit_card'");
+    await handle.execAsync(
+      "UPDATE accounts SET icon = CASE type WHEN 'cash' THEN '💵' WHEN 'credit_card' THEN '💳' WHEN 'savings' THEN '💰' ELSE '🏦' END",
+    );
+    await handle.execAsync(`CREATE TABLE transactions_v9 (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      type TEXT NOT NULL,
+      amount_minor INTEGER NOT NULL,
+      account_id INTEGER,
+      to_account_id INTEGER,
+      category_id INTEGER,
+      note TEXT NOT NULL DEFAULT '',
+      date TEXT NOT NULL,
+      recurring_id INTEGER,
+      created_at TEXT NOT NULL,
+      is_salary INTEGER NOT NULL DEFAULT 0
+    )`);
+    await handle.execAsync(`INSERT INTO transactions_v9
+      (id, type, amount_minor, account_id, to_account_id, category_id, note, date, recurring_id, created_at, is_salary)
+      SELECT id, type, amount_minor, account_id, to_account_id, category_id, note, date, recurring_id, created_at, is_salary
+      FROM transactions`);
+    await handle.execAsync('DROP TABLE transactions');
+    await handle.execAsync('ALTER TABLE transactions_v9 RENAME TO transactions');
+    await handle.execAsync('CREATE INDEX transactions_date ON transactions (date)');
+    await handle.execAsync(`CREATE TABLE recurring_v9 (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      type TEXT NOT NULL,
+      amount_minor INTEGER NOT NULL,
+      account_id INTEGER,
+      category_id INTEGER NOT NULL,
+      freq TEXT NOT NULL,
+      anchor_day INTEGER NOT NULL,
+      next_date TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      is_salary INTEGER NOT NULL DEFAULT 0
+    )`);
+    await handle.execAsync(`INSERT INTO recurring_v9
+      (id, name, type, amount_minor, account_id, category_id, freq, anchor_day, next_date, active, is_salary)
+      SELECT id, name, type, amount_minor, account_id, category_id, freq, anchor_day, next_date, active, is_salary FROM recurring`);
+    await handle.execAsync('DROP TABLE recurring');
+    await handle.execAsync('ALTER TABLE recurring_v9 RENAME TO recurring');
+    await handle.execAsync('PRAGMA user_version = 9');
   });
 }
 
@@ -276,83 +340,38 @@ export async function isOnboarded(): Promise<boolean> {
   return (await getSetting('onboarded')) === '1';
 }
 
-export type NewTransaction = Pick<
-  Transaction,
-  'type' | 'amount_minor' | 'account_id' | 'to_account_id' | 'category_id' | 'note' | 'date' | 'is_salary'
->;
-
-export const isOverLimit = (e: unknown): e is Error => e instanceof Error && e.name === 'OverLimit';
-
-// What a transaction does to one account's balance.
-function balanceEffect(accountId: number, t: Pick<Transaction, 'type' | 'amount_minor' | 'account_id' | 'to_account_id'>) {
-  let effect = 0;
-  if (t.account_id === accountId) effect += t.type === 'income' ? t.amount_minor : -t.amount_minor;
-  if (t.type === 'transfer' && t.to_account_id === accountId) effect += t.amount_minor;
-  return effect;
-}
-
-// Refuses a change that pushes a credit card past its limit. A change that doesn't raise what is owed is always fine,
-// so a card that is already over (a recurring charge landed) can still have its notes edited or be paid off.
-// Pass `editingId` when t replaces an existing transaction. Recurring items log without this check: they already happened.
-export async function checkCreditLimit(t: NewTransaction, editingId?: number) {
-  const old = editingId
-    ? await db!.getFirstAsync<Pick<Transaction, 'type' | 'amount_minor' | 'account_id' | 'to_account_id'>>(
-        'SELECT type, amount_minor, account_id, to_account_id FROM transactions WHERE id = ?', editingId,
-      )
-    : null;
-  const ids = new Set([t.account_id, t.to_account_id, old?.account_id, old?.to_account_id]);
-  for (const id of ids) {
-    if (id === null || id === undefined) continue;
-    const card = await db!.getFirstAsync<{ name: string; type: string; limit_minor: number | null; balance_minor: number }>(
-      `SELECT a.name, a.type, a.limit_minor, ${BALANCE} AS balance_minor FROM accounts a WHERE a.id = ?`, id,
-    );
-    if (!card || card.type !== 'credit' || card.limit_minor === null) continue;
-    const owedBefore = -card.balance_minor;
-    const owedAfter = owedBefore - (balanceEffect(id, t) - (old ? balanceEffect(id, old) : 0));
-    if (owedAfter > card.limit_minor && owedAfter > owedBefore) {
-      const left = Math.max(0, card.limit_minor - owedBefore);
-      const error = new Error(
-        left === 0
-          ? `${card.name} is at its limit. Raise the limit on the account to record this.`
-          : `That is more than the ${formatMoney(left)} left on ${card.name}. Raise the limit on the account to record it.`,
-      );
-      error.name = 'OverLimit';
-      throw error;
-    }
-    // A payment (or refund) can't take a card below zero owed. Same rule as above: only changes that lower what is owed.
-    if (owedAfter < 0 && owedAfter < owedBefore) {
-      const error = new Error(
-        owedBefore <= 0
-          ? `${card.name} has nothing used to pay off.`
-          : `That is more than the ${formatMoney(owedBefore)} used on ${card.name}.`,
-      );
-      error.name = 'OverLimit';
-      throw error;
-    }
-  }
-}
+export type NewTransaction = Pick<Transaction, 'type' | 'amount_minor' | 'account_id' | 'category_id' | 'note' | 'date' | 'is_salary'>;
 
 export async function addTransaction(t: NewTransaction) {
-  await checkCreditLimit(t);
   await write((handle) =>
     handle.runAsync(
-      `INSERT INTO transactions (type, amount_minor, account_id, to_account_id, category_id, note, date, is_salary, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      t.type, t.amount_minor, t.account_id, t.to_account_id, t.category_id, t.note, t.date, t.is_salary,
-      new Date().toISOString(),
+      `INSERT INTO transactions (type, amount_minor, account_id, category_id, note, date, is_salary, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      t.type, t.amount_minor, t.account_id, t.category_id, t.note, t.date, t.is_salary, new Date().toISOString(),
     ),
   );
 }
 
-// Balance = opening + income - expense - transfers out + transfers in. Never stored. Needs the accounts table aliased as `a`.
-const BALANCE = `(a.opening_minor
-  + COALESCE((SELECT SUM(CASE WHEN t.type = 'income' THEN t.amount_minor ELSE -t.amount_minor END)
-              FROM transactions t WHERE t.account_id = a.id), 0)
-  + COALESCE((SELECT SUM(t.amount_minor) FROM transactions t
-              WHERE t.type = 'transfer' AND t.to_account_id = a.id), 0))`;
+// Every account tag, in the order they were added. Balances are not kept, so none are read.
+export async function getAccounts(): Promise<Account[]> {
+  return db!.getAllAsync(
+    'SELECT id, name, type, icon, color, limit_minor, reset_day, created_at FROM accounts ORDER BY id',
+  );
+}
 
-export async function getAccountsWithBalance(): Promise<(Account & { balance_minor: number })[]> {
-  return db!.getAllAsync(`SELECT a.*, ${BALANCE} AS balance_minor FROM accounts a ORDER BY a.id`);
+// A credit card's use since its last reset day: expenses tagged to it, minus income tagged to it (refunds).
+export async function getCardUse(id: number): Promise<CardUse | null> {
+  const account = await db!.getFirstAsync<{ limit_minor: number | null; reset_day: number | null }>(
+    'SELECT limit_minor, reset_day FROM accounts WHERE id = ?', id,
+  );
+  if (!account || account.reset_day === null) return null;
+  const since = cardResetStart(today(), account.reset_day);
+  const row = await db!.getFirstAsync<{ used: number }>(
+    `SELECT COALESCE(SUM(CASE WHEN type = 'expense' THEN amount_minor ELSE -amount_minor END), 0) AS used
+     FROM transactions WHERE account_id = ? AND date >= ?`,
+    id, since,
+  );
+  return { limit_minor: account.limit_minor, used_minor: row?.used ?? 0, since };
 }
 
 // Where the add form starts: the account of the newest transaction, the more used of expense or income
@@ -382,7 +401,6 @@ export async function getCategories(): Promise<Category[]> {
   return db!.getAllAsync('SELECT * FROM categories ORDER BY is_default, sort_order, id');
 }
 
-// Transfers are not income or spending, so they are left out.
 export async function getMonthSummary(month: string): Promise<{ in_minor: number; out_minor: number }> {
   return rangesSummary(keyRanges(month, cal));
 }
@@ -400,10 +418,9 @@ async function rangesSummary(ranges: DayRange[]): Promise<{ in_minor: number; ou
 }
 
 const TX_SELECT = `SELECT t.*, c.name AS category_name, c.icon AS category_icon, c.color AS category_color,
-       a.name AS account_name, b.name AS to_account_name, rc.name AS recurring_name, rc.freq AS recurring_freq`;
+       a.name AS account_name, rc.name AS recurring_name, rc.freq AS recurring_freq`;
 const TX_FROM = `FROM transactions t
-  JOIN accounts a ON a.id = t.account_id
-  LEFT JOIN accounts b ON b.id = t.to_account_id
+  LEFT JOIN accounts a ON a.id = t.account_id
   LEFT JOIN categories c ON c.id = t.category_id
   LEFT JOIN recurring rc ON rc.id = t.recurring_id`;
 
@@ -432,15 +449,15 @@ export function buildFilter(filter: TransactionFilter): { where: string; params:
     params.push(filter.categoryId);
   }
   if (filter.accountId !== null) {
-    clauses.push('(t.account_id = ? OR t.to_account_id = ?)');
-    params.push(filter.accountId, filter.accountId);
+    clauses.push('t.account_id = ?');
+    params.push(filter.accountId);
   }
   const search = filter.search.trim();
   if (search) {
     const like = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
-    const columns = ['t.note', 'c.name', 'a.name', 'b.name'];
+    const columns = ['t.note', 'c.name', 'a.name'];
     clauses.push('(' + columns.map((col) => `${col} LIKE ? ESCAPE '\\'`).join(' OR ') + ')');
-    params.push(like, like, like, like);
+    params.push(like, like, like);
   }
   return { where: clauses.length ? 'WHERE ' + clauses.join(' AND ') : '', params };
 }
@@ -453,7 +470,7 @@ export async function getTransactions(filter: TransactionFilter, limit: number):
   );
 }
 
-// Count, money in and money out for the same filter. Transfers are counted but are not in or out.
+// Count, money in and money out for the same filter.
 export async function getTransactionTotals(
   filter: TransactionFilter,
 ): Promise<{ count: number; in_minor: number; out_minor: number }> {
@@ -479,12 +496,11 @@ export async function getTransaction(id: number): Promise<TransactionRow | null>
 }
 
 export async function updateTransaction(id: number, t: NewTransaction) {
-  await checkCreditLimit(t, id);
   await write((handle) =>
     handle.runAsync(
-      `UPDATE transactions SET type = ?, amount_minor = ?, account_id = ?, to_account_id = ?,
+      `UPDATE transactions SET type = ?, amount_minor = ?, account_id = ?,
               category_id = ?, note = ?, date = ?, is_salary = ? WHERE id = ?`,
-      t.type, t.amount_minor, t.account_id, t.to_account_id, t.category_id, t.note, t.date, t.is_salary, id,
+      t.type, t.amount_minor, t.account_id, t.category_id, t.note, t.date, t.is_salary, id,
     ),
   );
 }
@@ -493,30 +509,19 @@ export async function deleteTransaction(id: number) {
   await write((handle) => handle.runAsync('DELETE FROM transactions WHERE id = ?', id));
 }
 
-export type NewAccount = Pick<Account, 'name' | 'type' | 'opening_minor' | 'color' | 'limit_minor' | 'due_day'>;
+export type NewAccount = Pick<Account, 'name' | 'type' | 'icon' | 'color' | 'limit_minor' | 'reset_day'>;
 
 export async function getAccount(id: number): Promise<Account | null> {
-  return db!.getFirstAsync('SELECT * FROM accounts WHERE id = ?', id);
-}
-
-// For the account detail sheet: how many transactions touch the account, and what it spent and received in `month`.
-export async function getAccountStats(id: number, month: string): Promise<{ count: number; spent_minor: number; in_minor: number }> {
-  const r = inRanges(keyRanges(month, cal));
-  const row = await db!.getFirstAsync<{ count: number; spent_minor: number; in_minor: number }>(
-    `SELECT COUNT(*) AS count,
-       COALESCE(SUM(CASE WHEN type = 'expense' AND ${r.sql} THEN amount_minor END), 0) AS spent_minor,
-       COALESCE(SUM(CASE WHEN type = 'income' AND ${r.sql} THEN amount_minor END), 0) AS in_minor
-     FROM transactions WHERE account_id = ? OR to_account_id = ?`,
-    ...r.params, ...r.params, id, id,
+  return db!.getFirstAsync(
+    'SELECT id, name, type, icon, color, limit_minor, reset_day, created_at FROM accounts WHERE id = ?', id,
   );
-  return row ?? { count: 0, spent_minor: 0, in_minor: 0 };
 }
 
 export async function addAccount(a: NewAccount) {
   await write((handle) =>
     handle.runAsync(
-      'INSERT INTO accounts (name, type, opening_minor, color, limit_minor, due_day, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      a.name, a.type, a.opening_minor, a.color, a.limit_minor, a.due_day, new Date().toISOString(),
+      'INSERT INTO accounts (name, type, icon, color, limit_minor, reset_day, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      a.name, a.type, a.icon, a.color, a.limit_minor, a.reset_day, new Date().toISOString(),
     ),
   );
 }
@@ -524,18 +529,18 @@ export async function addAccount(a: NewAccount) {
 export async function updateAccount(id: number, a: NewAccount) {
   await write((handle) =>
     handle.runAsync(
-      'UPDATE accounts SET name = ?, type = ?, opening_minor = ?, color = ?, limit_minor = ?, due_day = ? WHERE id = ?',
-      a.name, a.type, a.opening_minor, a.color, a.limit_minor, a.due_day, id,
+      'UPDATE accounts SET name = ?, type = ?, icon = ?, color = ?, limit_minor = ?, reset_day = ? WHERE id = ?',
+      a.name, a.type, a.icon, a.color, a.limit_minor, a.reset_day, id,
     ),
   );
 }
 
-// Removes the account together with every transaction and recurring item that uses it.
+// Removes only the tag. Its transactions and recurring items keep their amounts and just have no account.
 export async function deleteAccount(id: number) {
   await write((handle) =>
     handle.withTransactionAsync(async () => {
-      await handle.runAsync('DELETE FROM transactions WHERE account_id = ? OR to_account_id = ?', id, id);
-      await handle.runAsync('DELETE FROM recurring WHERE account_id = ?', id);
+      await handle.runAsync('UPDATE transactions SET account_id = NULL WHERE account_id = ?', id);
+      await handle.runAsync('UPDATE recurring SET account_id = NULL WHERE account_id = ?', id);
       await handle.runAsync('DELETE FROM accounts WHERE id = ?', id);
     }),
   );
@@ -614,7 +619,7 @@ export async function getRecurring(): Promise<RecurringRow[]> {
   return db!.getAllAsync(
     `SELECT r.*, a.name AS account_name, c.name AS category_name, c.icon AS category_icon, c.color AS category_color
      FROM recurring r
-     JOIN accounts a ON a.id = r.account_id
+     LEFT JOIN accounts a ON a.id = r.account_id
      JOIN categories c ON c.id = r.category_id
      ORDER BY r.active DESC, r.next_date, r.id`,
   );
@@ -636,8 +641,8 @@ export async function getRecurringItem(id: number): Promise<Recurring | null> {
 // One transaction for a recurring item on the given date.
 async function insertOccurrence(handle: Db, item: Recurring, date: string) {
   await handle.runAsync(
-    `INSERT INTO transactions (type, amount_minor, account_id, to_account_id, category_id, note, date, recurring_id, is_salary, created_at)
-     VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO transactions (type, amount_minor, account_id, category_id, note, date, recurring_id, is_salary, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     item.type, item.amount_minor, item.account_id, item.category_id, item.name, date, item.id, item.is_salary,
     new Date().toISOString(),
   );
@@ -725,6 +730,30 @@ async function categoryTotals(kind: 'expense' | 'income', ranges: DayRange[]): P
   );
 }
 
+// Money tagged to each account in a period. Every account comes back, with zeros when nothing was tagged to it.
+// Transactions with no account are not in this list.
+async function accountTotals(ranges: DayRange[]): Promise<AccountSpend[]> {
+  const r = inRanges(ranges, 't.date');
+  return db!.getAllAsync(
+    `SELECT a.id, a.name, a.type, a.icon, a.color, a.limit_minor,
+       COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount_minor END), 0) AS spent_minor,
+       COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount_minor END), 0) AS in_minor,
+       COUNT(t.id) AS count
+     FROM accounts a
+     LEFT JOIN transactions t ON t.account_id = a.id AND ${r.sql}
+     GROUP BY a.id ORDER BY spent_minor DESC, a.id`,
+    ...r.params,
+  );
+}
+
+export async function getMonthAccountTotals(month: string): Promise<AccountSpend[]> {
+  return accountTotals(keyRanges(month, cal));
+}
+
+export async function getYearAccountTotals(year: string): Promise<AccountSpend[]> {
+  return accountTotals(yearKeys(year).flatMap((k) => keyRanges(k, cal)));
+}
+
 // The month of the oldest transaction, or null when there are none.
 export async function getEarliestMonth(): Promise<string | null> {
   const row = await db!.getFirstAsync<{ date: string | null }>('SELECT MIN(date) AS date FROM transactions');
@@ -746,64 +775,6 @@ export async function getSpendTrend(): Promise<{ daily: DaySpend[]; prevDaily: D
   const month = currentPeriodKey();
   const prev = periodOf(shiftDays(periodDates(month).start, -1), cal).key;
   return { daily: await getDailySpending(month), prevDaily: await getDailySpending(prev) };
-}
-
-// The local date an account was added (created_at is a UTC timestamp).
-const ADDED = "date(created_at, 'localtime')";
-
-// Total balance at the end of `date`: the opening balance of every account added by then, plus income minus expenses.
-// Transfers cancel out.
-async function getNetWorthOn(date: string): Promise<number> {
-  const row = await db!.getFirstAsync<{ total: number }>(
-    `SELECT COALESCE((SELECT SUM(opening_minor) FROM accounts WHERE ${ADDED} <= ?), 0)
-          + COALESCE((SELECT SUM(CASE WHEN type = 'income' THEN amount_minor WHEN type = 'expense' THEN -amount_minor ELSE 0 END)
-                      FROM transactions WHERE date <= ?), 0) AS total`,
-    date, date,
-  );
-  return row?.total ?? 0;
-}
-
-// Each day's income minus expenses in a month. Transfers are neither.
-async function getDailyNet(month: string): Promise<DaySpend[]> {
-  const r = inRanges(keyRanges(month, cal));
-  return db!.getAllAsync(
-    `SELECT CAST(julianday(date) - julianday(?) AS INTEGER) + 1 AS day,
-            SUM(CASE WHEN type = 'income' THEN amount_minor ELSE -amount_minor END) AS total_minor
-     FROM transactions WHERE type != 'transfer' AND ${r.sql} GROUP BY date`,
-    periodDates(month).start, ...r.params,
-  );
-}
-
-// For the net worth chart on Home: the balance before this month, each day's change this month (income minus
-// expenses, and the opening balance of an account on the day it was added), and the balance on the same date last month.
-// So the line is zero until the first account or transaction, then steps up.
-// Each day's change in a period: money moved, plus the opening balance of any account added that day.
-async function dailyChanges(month: string): Promise<DaySpend[]> {
-  const { start } = periodDates(month);
-  const moved = await getDailyNet(month);
-  const r = inRanges(keyRanges(month, cal), ADDED);
-  const opened = await db!.getAllAsync<DaySpend>(
-    `SELECT CAST(julianday(${ADDED}) - julianday(?) AS INTEGER) + 1 AS day, SUM(opening_minor) AS total_minor
-     FROM accounts WHERE ${r.sql} GROUP BY ${ADDED}`,
-    start, ...r.params,
-  );
-  return [...moved, ...opened];
-}
-
-export async function getNetWorthTrend(): Promise<NetWorthTrend> {
-  const month = currentPeriodKey();
-  const dayBefore = shiftDays(periodDates(month).start, -1);
-  const prev = periodOf(dayBefore, cal).key;
-  // The same day of last period, or its last day if last period was shorter.
-  const prevDate = shiftDays(periodDates(prev).start, Math.min(periodElapsed(), periodDays(prev)) - 1);
-  return {
-    startMinor: await getNetWorthOn(dayBefore),
-    daily: await dailyChanges(month),
-    prevStartMinor: await getNetWorthOn(shiftDays(periodDates(prev).start, -1)),
-    prevDaily: await dailyChanges(prev),
-    prevDays: periodDays(prev),
-    prevPointMinor: await getNetWorthOn(prevDate),
-  };
 }
 
 // Money in and out for the six months ending at `endMonth`. Months with nothing are zero.
@@ -848,9 +819,13 @@ export async function exportAll(): Promise<Backup> {
     version: BACKUP_VERSION,
     exported_at: new Date().toISOString(),
     currency: (await getSetting('currency')) ?? 'USD',
-    accounts: await handle.getAllAsync('SELECT * FROM accounts ORDER BY id'),
+    accounts: await handle.getAllAsync(
+      'SELECT id, name, type, icon, color, limit_minor, reset_day, created_at FROM accounts ORDER BY id',
+    ),
     categories: await handle.getAllAsync('SELECT * FROM categories ORDER BY id'),
-    transactions: await handle.getAllAsync('SELECT * FROM transactions ORDER BY id'),
+    transactions: await handle.getAllAsync(
+      'SELECT id, type, amount_minor, account_id, category_id, note, date, recurring_id, is_salary, created_at FROM transactions ORDER BY id',
+    ),
     recurring: await handle.getAllAsync('SELECT * FROM recurring ORDER BY id'),
   };
 }
@@ -868,8 +843,8 @@ export async function replaceAllData(backup: Backup) {
       await clearAll(handle);
       for (const a of backup.accounts) {
         await handle.runAsync(
-          'INSERT INTO accounts (id, name, type, opening_minor, color, limit_minor, due_day, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-          a.id, a.name, a.type, a.opening_minor, a.color, a.limit_minor, a.due_day, a.created_at,
+          'INSERT INTO accounts (id, name, type, icon, color, limit_minor, reset_day, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          a.id, a.name, a.type, a.icon, a.color, a.limit_minor, a.reset_day, a.created_at,
         );
       }
       for (const c of backup.categories) {
@@ -887,9 +862,9 @@ export async function replaceAllData(backup: Backup) {
       }
       for (const t of backup.transactions) {
         await handle.runAsync(
-          `INSERT INTO transactions (id, type, amount_minor, account_id, to_account_id, category_id, note, date, recurring_id, created_at)
+          `INSERT INTO transactions (id, type, amount_minor, account_id, category_id, note, date, recurring_id, is_salary, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          t.id, t.type, t.amount_minor, t.account_id, t.to_account_id, t.category_id, t.note, t.date, t.recurring_id, t.created_at,
+          t.id, t.type, t.amount_minor, t.account_id, t.category_id, t.note, t.date, t.recurring_id, t.is_salary, t.created_at,
         );
       }
       await handle.runAsync(UPSERT_SETTING, 'currency', backup.currency);
@@ -905,6 +880,10 @@ export async function deleteAllData() {
     await handle.withTransactionAsync(async () => {
       await clearAll(handle);
       await seedDefaults(handle);
+      await handle.runAsync(
+        "INSERT INTO accounts (name, type, icon, color, created_at) VALUES ('Cash', 'cash', '💵', '#FF9F0A', ?)",
+        new Date().toISOString(),
+      );
     });
     setAppCurrency('USD');
   });

@@ -19,6 +19,10 @@ const NOTES: Record<string, string[]> = {
   Travel: ['Flights', 'Hotel', 'Weekend away'],
 };
 
+const CARD_RESET_DAY = 20;
+const CARD_LIMIT_UNITS = 3000;
+const CASH_LIMIT_UNITS = 40; // spends up to this go on cash, bigger ones on the bank
+
 export function buildDemoBackup(currency: string, todayStr: string): Backup {
   const scale = currencyOf(currency).decimals === 0 ? 100 : 1;
   const money = (units: number) => Math.round(units * scale) * 100;
@@ -54,13 +58,11 @@ export function buildDemoBackup(currency: string, todayStr: string): Backup {
 
   const [CASH, BANK, SAVINGS, CARD] = [1, 2, 3, 4];
   const accounts: Account[] = [
-    { id: CASH, name: 'Cash', type: 'cash', opening_minor: money(200), color: '#FF9F0A', limit_minor: null, due_day: null, created_at },
-    { id: BANK, name: 'Bank', type: 'debit', opening_minor: money(5000), color: '#3B82F6', limit_minor: null, due_day: null, created_at },
-    { id: SAVINGS, name: 'Savings', type: 'savings', opening_minor: money(8000), color: '#16A34A', limit_minor: null, due_day: null, created_at },
-    { id: CARD, name: 'Visa card', type: 'credit', opening_minor: 0, color: '#8B5CF6', limit_minor: money(3000), due_day: 20, created_at },
+    { id: CASH, name: 'Cash', type: 'cash', icon: '💵', color: '#FF9F0A', limit_minor: null, reset_day: null, created_at },
+    { id: BANK, name: 'Bank', type: 'debit_card', icon: '🏦', color: '#3B82F6', limit_minor: null, reset_day: null, created_at },
+    { id: SAVINGS, name: 'Savings', type: 'savings', icon: '💰', color: '#16A34A', limit_minor: null, reset_day: null, created_at },
+    { id: CARD, name: 'Visa card', type: 'credit_card', icon: '💳', color: '#8B5CF6', limit_minor: money(CARD_LIMIT_UNITS), reset_day: CARD_RESET_DAY, created_at },
   ];
-  const balance: Record<number, number> = {};
-  for (const a of accounts) balance[a.id] = a.opening_minor;
 
   const monthly = (id: number, name: string, units: number, anchor_day: number): Recurring => ({
     id, name, type: 'expense', amount_minor: money(units), account_id: BANK, category_id: cat(name === 'Netflix' ? 'Subscriptions' : name),
@@ -70,20 +72,20 @@ export function buildDemoBackup(currency: string, todayStr: string): Backup {
   const lastLogged: Record<number, string> = {};
 
   const transactions: Transaction[] = [];
-  const add = (date: string, type: Transaction['type'], amount: number, account_id: number, more: Partial<Transaction> = {}) => {
+  const add = (date: string, type: Transaction['type'], amount: number, account_id: number | null, more: Partial<Transaction> = {}) => {
     transactions.push({
-      id: transactions.length + 1, type, amount_minor: amount, account_id, to_account_id: null, category_id: null,
+      id: transactions.length + 1, type, amount_minor: amount, account_id, category_id: null,
       note: '', date, recurring_id: null, is_salary: 0, created_at: `${date}T12:00:00.000Z`, ...more,
     });
-    balance[account_id] += type === 'income' ? amount : -amount;
-    if (more.to_account_id) balance[more.to_account_id] += amount;
   };
 
-  // Cash while it lasts, the card while it stays under 70% of its limit, otherwise the bank.
+  // Card use counts from the last reset day. Spends go on the card while the period stays under 70% of its limit, otherwise cash or bank.
+  let cardUsed = 0;
   const spend = (date: string, name: string, lo: number, hi: number, onCard = false) => {
     const amount = money(between(lo, hi));
-    const card = onCard && amount - balance[CARD] <= accounts[3].limit_minor! * 0.7;
-    const account = card ? CARD : balance[CASH] >= amount ? CASH : BANK;
+    const card = onCard && cardUsed + amount <= money(CARD_LIMIT_UNITS) * 0.7;
+    if (card) cardUsed += amount;
+    const account = card ? CARD : amount <= money(CASH_LIMIT_UNITS) ? CASH : BANK;
     add(date, 'expense', amount, account, { category_id: cat(name), note: pick(NOTES[name] ?? ['']) });
   };
 
@@ -92,18 +94,16 @@ export function buildDemoBackup(currency: string, todayStr: string): Backup {
     const dom = d.getDate();
     const on = (anchor: number) => dom === Math.min(anchor, daysInMonth(day.slice(0, 7)));
     const festive = day.slice(5, 7) === '12' ? 2 : 1;
+    if (dom === CARD_RESET_DAY) cardUsed = 0;
 
     for (const r of recurring) {
       if (!on(r.anchor_day)) continue;
       add(day, 'expense', r.amount_minor, r.account_id, { category_id: r.category_id, note: r.name, recurring_id: r.id });
       lastLogged[r.id] = day;
     }
-    if (on(3)) add(day, 'transfer', money(300), BANK, { to_account_id: CASH, note: 'Cash for the month' });
     if (on(10)) spend(day, 'Bills', 60, 140);
     if (on(15) && chance(0.5)) add(day, 'income', money(between(20, 120)), SAVINGS, { category_id: cat('Investments'), note: 'Dividends' });
-    if (on(18) && balance[CARD] < 0) add(day, 'transfer', -balance[CARD], BANK, { to_account_id: CARD, note: 'Card payment' });
     if (on(25)) add(day, 'income', money(day >= raiseOn ? 4000 : 3600), BANK, { category_id: cat('Salary'), note: 'Salary' });
-    if (on(26)) add(day, 'transfer', money(400), BANK, { to_account_id: SAVINGS, note: 'Monthly saving' });
 
     if (chance(0.017)) add(day, 'income', money(between(200, 900)), BANK, { category_id: cat('Freelance'), note: 'Client project' });
     if (chance(0.005)) add(day, 'income', money(between(50, 200)), CASH, { category_id: cat('Gifts'), note: 'Gift' });

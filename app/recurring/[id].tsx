@@ -15,10 +15,10 @@ import { Field } from '../../src/components/Field';
 import { SalaryRow } from '../../src/components/SalaryRow';
 import { SheetHeader } from '../../src/components/SheetHeader';
 import {
-  addRecurring, deleteRecurring, getAccountsWithBalance, getCategories, getRecurringItem, updateRecurring,
+  addRecurring, deleteRecurring, getAccounts, getCategories, getRecurringItem, updateRecurring,
 } from '../../src/db';
 import { FREQUENCY_LABEL, today, tomorrow } from '../../src/dates';
-import { currentDecimals, formatMoney, minorToTyped, parseAmount } from '../../src/money';
+import { currentDecimals, minorToTyped, parseAmount } from '../../src/money';
 import { sheet, spacing } from '../../src/theme';
 import type { Account, Category, Frequency, Recurring } from '../../src/types';
 import { useData } from '../../src/useData';
@@ -33,7 +33,7 @@ export default function RecurringScreen() {
   const lastShown = useRef(loaded);
   if (loaded) lastShown.current = loaded;
   const editing = isNew ? loaded : (loaded ?? lastShown.current);
-  const accounts = useData(getAccountsWithBalance);
+  const accounts = useData(getAccounts);
   const categories = useData(getCategories);
 
   if (editing === undefined || !accounts || !categories) return null;
@@ -43,14 +43,15 @@ export default function RecurringScreen() {
 
 function RecurringForm({ editing, accounts, categories }: {
   editing: Recurring | null;
-  accounts: (Account & { balance_minor: number })[];
+  accounts: Account[];
   categories: Category[];
 }) {
   const router = useRouter();
   const [type, setType] = useState<Recurring['type']>(editing?.type ?? 'expense');
   const [name, setName] = useState(editing?.name ?? '');
   const [amount, setAmount] = useState(editing ? minorToTyped(editing.amount_minor) : '');
-  const [accountId, setAccountId] = useState(editing?.account_id ?? accounts[0].id);
+  // null means "No account". A new item starts on the first account, if there is one.
+  const [accountId, setAccountId] = useState<number | null>(editing ? editing.account_id : (accounts[0]?.id ?? null));
   const [freq, setFreq] = useState<Frequency>(editing?.freq ?? 'monthly');
   const [date, setDate] = useState(editing?.next_date ?? tomorrow());
   const [categoryId, setCategoryId] = useState<number | null>(editing?.category_id ?? null);
@@ -59,7 +60,7 @@ function RecurringForm({ editing, accounts, categories }: {
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState('');
 
-  const account = accounts.find((a) => a.id === accountId) ?? accounts[0];
+  const account = accounts.find((a) => a.id === accountId) ?? null;
   const accountLabel = type === 'income' ? 'Into' : 'From';
   const salaryCategoryId = categories.find((c) => c.kind === 'income' && c.name === 'Salary')?.id ?? null;
   const salaryPicked = type === 'income' && categoryId !== null && categoryId === salaryCategoryId;
@@ -139,13 +140,12 @@ function RecurringForm({ editing, accounts, categories }: {
           <Text style={styles.label}>{accountLabel}</Text>
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel={`${accountLabel}: ${account.name}. Tap to change`}
+            accessibilityLabel={`${accountLabel}: ${account?.name ?? 'No account'}. Tap to change`}
             onPress={() => setPicking(true)}
             style={styles.dropdown}
           >
-            <AccountDot account={account} size={32} />
-            <Text style={styles.dropdownName} numberOfLines={1}>{account.name}</Text>
-            <Text style={styles.dropdownBalance}>{formatMoney(account.balance_minor)}</Text>
+            {account && <AccountDot account={account} size={32} />}
+            <Text style={styles.dropdownName} numberOfLines={1}>{account?.name ?? 'No account'}</Text>
             <ChevronDown color={sheet.ink2} size={20} />
           </PressableScale>
           <Text style={styles.label}>Frequency</Text>
@@ -216,7 +216,6 @@ const styles = StyleSheet.create({
   frequencyText: { fontSize: 14, fontWeight: '600' },
   dropdown: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 50, paddingHorizontal: 14, borderRadius: 16, backgroundColor: sheet.card },
   dropdownName: { flex: 1, color: sheet.ink, fontSize: 16, fontWeight: '600' },
-  dropdownBalance: { color: sheet.ink2, fontSize: 14.5 },
   activeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, backgroundColor: sheet.card, borderRadius: 18, padding: 16, marginTop: 20 },
   activeText: { flex: 1 },
   activeTitle: { color: sheet.ink, fontSize: 16, fontWeight: '600' },
