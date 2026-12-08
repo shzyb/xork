@@ -4,7 +4,7 @@ import { currentPeriodKey, periodElapsed } from '../db';
 import { formatMoney } from '../money';
 import { fontSize, spacing, useColors } from '../theme';
 import type { DaySpend } from '../types';
-import { ChangeLine } from './ChangeLine';
+import { ChangeLine, changeTextStyle } from './ChangeLine';
 import { RunningTotalChart } from './Charts';
 import { Bone } from './Skeleton';
 import { Text } from './Text';
@@ -42,10 +42,10 @@ export function HomeHero({ totals, spend, hidden }: {
 
   return (
     <View style={{ marginTop: spacing.xxl }}>
-      <Text style={[styles.eyebrow, { color: colors.ink3 }]}>NET TOTAL THIS MONTH</Text>
+      <View style={styles.change}>
+        <Text style={[changeTextStyle, { color: colors.ink2 }]}>NET TOTAL THIS MONTH</Text>
+      </View>
       <Text style={[styles.big, { color: colors.ink }]} numberOfLines={1} adjustsFontSizeToFit>{mask(net)}</Text>
-
-      <Text style={[styles.eyebrow, styles.spendEyebrow, { color: colors.ink3 }]}>SPENDING VS LAST MONTH</Text>
       <View style={styles.change}>
         {!!change && <ChangeLine up={change > 0} good={change < 0}>{`${mask(Math.abs(change))} vs last month`}</ChangeLine>}
       </View>
@@ -66,8 +66,6 @@ export function HomeHero({ totals, spend, hidden }: {
 }
 
 const styles = StyleSheet.create({
-  eyebrow: { fontSize: 12, fontWeight: '700', letterSpacing: 1, textAlign: 'center' },
-  spendEyebrow: { marginTop: spacing.xl },
   big: { fontSize: fontSize.big, fontWeight: '800', letterSpacing: -1.5, textAlign: 'center', marginTop: 6 },
-  change: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 22, marginTop: 4 },
+  change: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 22 },
 });

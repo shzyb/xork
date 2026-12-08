@@ -1,32 +1,33 @@
-import { ChevronDown, Receipt, Search, SearchX, X } from 'lucide-react-native';
-import { FadeScrollView } from '../../src/components/FadeScrollView';
+import { useRouter } from 'expo-router';
+import { ChevronDown, ChevronLeft, Receipt, Search, SearchX, X } from 'lucide-react-native';
+import { FadeScrollView } from '../src/components/FadeScrollView';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { PressableScale } from '../../src/components/PressableScale';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AccountDot } from '../../src/components/AccountButton';
-import { CategoryIcon } from '../../src/components/CategoryIcon';
-import { EmptyState } from '../../src/components/EmptyState';
-import { PickerSheet } from '../../src/components/PickerSheet';
-import { RowBones } from '../../src/components/Skeleton';
-import type { PickerOption } from '../../src/components/PickerSheet';
-import { TransactionList } from '../../src/components/TransactionList';
+import { PressableScale } from '../src/components/PressableScale';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { AccountDot } from '../src/components/AccountButton';
+import { CategoryIcon } from '../src/components/CategoryIcon';
+import { EmptyState } from '../src/components/EmptyState';
+import { PickerSheet } from '../src/components/PickerSheet';
+import { RowBones } from '../src/components/Skeleton';
+import type { PickerOption } from '../src/components/PickerSheet';
+import { TransactionList } from '../src/components/TransactionList';
 import {
   getAccounts, getCategories, getTransactionMonths, getTransactions, getTransactionTotals, NO_FILTER,
-} from '../../src/db';
-import { monthLabel } from '../../src/dates';
-import { fabClearance, fontSize, spacing, tabBarHeight, useColors } from '../../src/theme';
-import type { TransactionFilter } from '../../src/types';
-import { useData } from '../../src/useData';
-import { Text, TextInput } from '../../src/components/Text';
+} from '../src/db';
+import { monthLabel } from '../src/dates';
+import { fontSize, spacing, useColors } from '../src/theme';
+import type { TransactionFilter } from '../src/types';
+import { useData } from '../src/useData';
+import { Text, TextInput } from '../src/components/Text';
 
 const PAGE = 100;
 type FilterKey = 'type' | 'month' | 'category' | 'account';
 const TYPE_LABELS = { all: 'Everything', expense: 'Expenses', income: 'Income' };
 
-export default function SearchTab() {
+export default function SearchScreen() {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const router = useRouter();
   const [filter, setFilter] = useState<TransactionFilter>(NO_FILTER);
   const [limit, setLimit] = useState(PAGE);
   const [picker, setPicker] = useState<FilterKey | null>(null);
@@ -111,20 +112,24 @@ export default function SearchTab() {
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: colors.bg }]} edges={['top']}>
       <View style={[styles.header, { backgroundColor: colors.bg }]}>
-        <Text style={[styles.title, { color: colors.ink }]}>Search</Text>
-
         <View style={[styles.filters, { backgroundColor: colors.bg }]}>
-          <View style={[styles.search, { backgroundColor: colors.fill }]}>
-            <Search color={colors.ink2} size={18} />
-            <TextInput
-              value={search}
-              onChangeText={(text) => change({ search: text })}
-              placeholder="Search"
-              placeholderTextColor={colors.ink3}
-              accessibilityLabel="Search"
-              returnKeyType="search"
-              style={[styles.searchInput, { color: colors.ink }]}
-            />
+          <View style={styles.topRow}>
+            <PressableScale accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}>
+              <ChevronLeft color={colors.ink} size={26} />
+            </PressableScale>
+            <View style={[styles.search, { backgroundColor: colors.fill }]}>
+              <Search color={colors.ink2} size={18} />
+              <TextInput
+                value={search}
+                onChangeText={(text) => change({ search: text })}
+                placeholder="Search"
+                placeholderTextColor={colors.ink3}
+                accessibilityLabel="Search"
+                returnKeyType="search"
+                autoFocus
+                style={[styles.searchInput, { color: colors.ink }]}
+              />
+            </View>
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
             {chipsOn && (
@@ -157,7 +162,7 @@ export default function SearchTab() {
           </ScrollView>
         </View>
       </View>
-      <FadeScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, rows?.length === 0 && styles.contentEmpty, rows?.length === 0 && { paddingBottom: tabBarHeight + insets.bottom }]}>
+      <FadeScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, rows?.length === 0 && styles.contentEmpty]}>
 
         <View style={rows?.length === 0 ? styles.fill : undefined}>
           {!rows || !totals ? <RowBones count={8} /> : (rows.length === 0 ? (
@@ -199,12 +204,13 @@ export default function SearchTab() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   header: { paddingHorizontal: spacing.xl },
-  content: { paddingHorizontal: spacing.xl, paddingBottom: fabClearance },
+  content: { paddingHorizontal: spacing.xl, paddingBottom: spacing.xl },
   contentEmpty: { flexGrow: 1 },
   fill: { flex: 1 },
-  title: { fontSize: fontSize.screen, fontWeight: '800', marginTop: spacing.md },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  back: { width: 44, height: 44, marginLeft: -10, alignItems: 'center', justifyContent: 'center' },
   filters: { paddingTop: spacing.sm, paddingBottom: spacing.xs },
-  search: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, height: 44, borderRadius: 12, paddingHorizontal: spacing.md },
+  search: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, height: 44, borderRadius: 12, paddingHorizontal: spacing.md },
   searchInput: { flex: 1, fontSize: fontSize.body, padding: 0 },
   chips: { flexDirection: 'row', gap: spacing.sm, paddingTop: 10, paddingBottom: 2 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 13, borderRadius: 18, maxWidth: 220 },

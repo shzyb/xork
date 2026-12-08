@@ -1,5 +1,5 @@
 import { Tabs, usePathname, useRouter } from 'expo-router';
-import { ChartPie, Plus, Repeat, Search } from 'lucide-react-native';
+import { ChartPie, Plus, Repeat } from 'lucide-react-native';
 import { useRef } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -15,9 +15,8 @@ type TabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>
 type Colors = { focused: boolean; ink: string; bg: string; grey: string };
 
 const SIZE = 25;
-// The bar's tabs, in order. Search is not in the bar: it opens from the search icon on Home, but its route is still registered.
+// The bar's tabs, in order.
 const TAB_ORDER = ['index', 'insights', 'recurring'];
-const ROUTES = [...TAB_ORDER, 'search'];
 
 // Selected icons are filled black. Home, Clock and Pie are drawn here so their outer outline stays solid and only
 // inner details (the clock hands) are cut out in the background colour, so they don't look smaller.
@@ -54,7 +53,6 @@ function FilledPie({ ink }: { ink: string }) {
 
 const TABS: Record<string, { label: string; icon: (c: Colors) => ReactNode }> = {
   index: { label: 'Home', icon: (c) => <HomeIcon color={c.focused ? c.ink : c.grey} filled={c.focused} /> },
-  search: { label: 'Search', icon: (c) => <Search size={SIZE} color={c.focused ? c.ink : c.grey} strokeWidth={2} /> },
   // A line icon has nothing to fill, so selected it only turns black; the stroke stays the same weight.
   recurring: { label: 'Recurring', icon: (c) => <Repeat size={SIZE} color={c.focused ? c.ink : c.grey} strokeWidth={2} /> },
   insights: { label: 'Insights', icon: (c) => (c.focused ? <FilledPie ink={c.ink} /> : <ChartPie size={SIZE} color={c.grey} strokeWidth={2} />) },
@@ -123,7 +121,7 @@ export default function TabsLayout() {
   return (
     <View style={styles.root}>
       <Tabs tabBar={(props) => <TabBar {...props} recurringDue={recurringDue} />} screenOptions={{ headerShown: false, lazy: false }}>
-        {ROUTES.map((name) => (
+        {TAB_ORDER.map((name) => (
           <Tabs.Screen key={name} name={name} />
         ))}
       </Tabs>

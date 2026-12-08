@@ -4,7 +4,6 @@ import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AccountDot } from '../src/components/AccountButton';
 import { FadeScrollView } from '../src/components/FadeScrollView';
-import { ListHeading } from '../src/components/ListHeading';
 import { PressableScale } from '../src/components/PressableScale';
 import { RowBones } from '../src/components/Skeleton';
 import { Text } from '../src/components/Text';
@@ -26,7 +25,6 @@ export default function Accounts() {
       </PressableScale>
       <Text style={[styles.title, { color: colors.ink }]}>Accounts</Text>
       <FadeScrollView style={styles.flex} contentContainerStyle={styles.content}>
-        <ListHeading>Your accounts</ListHeading>
         {!accounts ? <RowBones count={4} /> : (
           <>
             {accounts.map((a) => (

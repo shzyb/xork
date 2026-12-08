@@ -16,7 +16,10 @@ export function ChangeLine({ up, good, children }: { up: boolean; good: boolean;
   );
 }
 
+// The text style of the comparison, so other lines of text can match it exactly.
+export const changeTextStyle = { opacity: 0.8, fontSize: 15, fontWeight: '600' as const, flexShrink: 1 };
+
 const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
-  text: { opacity: 0.8, fontSize: 15, fontWeight: '600', flexShrink: 1 },
+  text: changeTextStyle,
 });

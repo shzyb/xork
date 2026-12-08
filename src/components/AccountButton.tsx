@@ -1,12 +1,13 @@
+import { Wallet } from 'lucide-react-native';
 import { StyleSheet } from 'react-native';
 import { CategoryIcon } from './CategoryIcon';
 import { PickerSheet } from './PickerSheet';
 import type { PickerOption } from './PickerSheet';
 import { PressableScale } from './PressableScale';
 import { sheet } from '../theme';
-import { ACCOUNT_TYPES } from '../types';
-import type { Account } from '../types';
 import { Text } from './Text';
+import type { Account } from '../types';
+import { ACCOUNT_TYPES } from '../types';
 
 export const BUTTON_HEIGHT = 44; // the date and note buttons use the same height
 
@@ -15,7 +16,7 @@ export function AccountDot({ account, size }: { account: Pick<Account, 'icon' | 
   return <CategoryIcon name={account.icon} color={account.color} size={size} />;
 }
 
-// "Choose one account" sheet, one row per account with its type. "None" removes the tag.
+// "Choose one account" sheet, one row per account with its type. Tapping the chosen account again clears it (onPick(null)).
 export function AccountPicker({ title, accounts, current, onPick, onClose }: {
   title: string;
   accounts: Account[];
@@ -23,29 +24,44 @@ export function AccountPicker({ title, accounts, current, onPick, onClose }: {
   onPick: (id: number | null) => void;
   onClose: () => void;
 }) {
-  const options: PickerOption<number | null>[] = [
-    { value: null, label: 'No account', sub: 'Not tagged to an account' },
-    ...accounts.map((a) => ({
-      value: a.id,
-      label: a.name,
-      sub: ACCOUNT_TYPES.find((t) => t.value === a.type)?.label,
-      lead: <AccountDot account={a} size={40} />,
-    })),
-  ];
-  return <PickerSheet title={title} options={options} current={current} onPick={onPick} onClose={onClose} color={sheet.card2} />;
+  const options: PickerOption<number | null>[] = accounts.map((a) => ({
+    value: a.id,
+    label: a.name,
+    sub: ACCOUNT_TYPES.find((t) => t.value === a.type)?.label,
+    lead: <AccountDot account={a} size={40} />,
+  }));
+  return (
+    <PickerSheet
+      title={title}
+      options={options}
+      current={current}
+      onPick={(id) => onPick(id === current ? null : id)}
+      onClose={onClose}
+      color={sheet.card2}
+    />
+  );
 }
 
-// A pill showing an account's name, or "No account". Tapping it opens the account picker.
+// Like the note pill: with no account it shows "Add account" in grey; with one it shows the account. Tapping opens the picker.
 export function AccountButton({ account, label, onPress }: { account: Account | null; label: string; onPress: () => void }) {
   return (
     <PressableScale
       accessibilityRole="button"
-      accessibilityLabel={`${label}: ${account?.name ?? 'No account'}. Tap to change`}
+      accessibilityLabel={account ? `${label}: ${account.name}. Tap to change` : `${label}: add an account`}
       onPress={onPress}
       style={styles.button}
     >
-      {account && <AccountDot account={account} size={32} />}
-      <Text style={styles.name} numberOfLines={1}>{account?.name ?? 'No account'}</Text>
+      {account ? (
+        <>
+          <AccountDot account={account} size={32} />
+          <Text style={styles.name} numberOfLines={1}>{account.name}</Text>
+        </>
+      ) : (
+        <>
+          <Wallet color={sheet.ink2} size={18} />
+          <Text style={[styles.name, { color: sheet.ink2 }]} numberOfLines={1}>Add account</Text>
+        </>
+      )}
     </PressableScale>
   );
 }
